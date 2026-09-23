@@ -11,11 +11,13 @@ let io = null;
  * Initialize Socket.IO server attached to Node HTTP server
  */
 const initSocket = (httpServer) => {
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,https://fs-098-taxi-pooling.vercel.app')
+    .split(',')
+    .map(o => o.trim());
 
   io = new Server(httpServer, {
     cors: {
-      origin: clientUrl,
+      origin: allowedOrigins,
       credentials: true
     },
     transports: ['websocket', 'polling']
