@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
+import { toast } from 'sonner';
 
-import DriverSidebar from './components/DriverSidebar.jsx';
-import DriverHeader from './components/DriverHeader.jsx';
 import DriverOverview from './components/DriverOverview.jsx';
 import CreateRide from './components/CreateRide.jsx';
 import ActiveRides from './components/ActiveRides.jsx';
@@ -10,39 +9,32 @@ import RideRequests from './components/RideRequests.jsx';
 import Earnings from './components/Earnings.jsx';
 import RideHistory from './components/RideHistory.jsx';
 
-import { userService } from '../../services/userService';
-import { rideService } from '../../services/rideService';
-import { dashboardService } from '../../services/dashboardService';
+import { userService } from '@/services/userService';
+import { rideService } from '@/services/rideService';
+import { dashboardService } from '@/services/dashboardService';
 
 function DriverDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
+  const outletContext = useOutletContext() || {};
 
-  const [user, setUser] = useState(null);
-  const [isLoadingUser, setIsLoadingUser] = useState(true);
+  const [user, setUser] = useState(outletContext.user || null);
+  const [activeTab, setActiveTabState] = useState('dashboard');
 
-  // Tab control state synced with router location state
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
-
-  // Overview stats state
   const [stats, setStats] = useState({
     ridesGiven: 0,
     monthlyEarnings: 0,
     totalPassengers: 0,
-    activePools: 0
+    activePools: 0,
   });
 
-  // Recent driver activities log
   const [activities, setActivities] = useState([
-    { id: 1, text: "Created a new pool route Ameerpet to Hitech City", time: "1 hour ago", type: "create" },
-    { id: 2, text: "Received joining request from Passenger Vivek K.", time: "2 hours ago", type: "request" },
-    { id: 3, text: "Completed trip Ameerpet → Hitech City, earned ₹135", time: "Yesterday", type: "payout" },
-    { id: 4, text: "Withdrew monthly earnings ₹4,500 to Bank", time: "3 days ago", type: "withdrawal" }
+    { id: 1, text: 'Created a new pool route Ameerpet to Hitech City', time: '1 hour ago', type: 'create' },
+    { id: 2, text: 'Received joining request from Passenger Vivek K.', time: '2 hours ago', type: 'request' },
+    { id: 3, text: 'Completed trip Ameerpet → Hitech City, earned ₹135', time: 'Yesterday', type: 'payout' },
+    { id: 4, text: 'Withdrew monthly earnings ₹4,500 to Bank', time: '3 days ago', type: 'withdrawal' },
   ]);
 
-  // Dynamic Weekly Earnings state
   const [weeklyEarnings, setWeeklyEarnings] = useState([
     { day: 'Mon', amount: 0 },
     { day: 'Tue', amount: 0 },
@@ -50,17 +42,12 @@ function DriverDashboard() {
     { day: 'Thu', amount: 0 },
     { day: 'Fri', amount: 0 },
     { day: 'Sat', amount: 0 },
-    { day: 'Sun', amount: 0 }
+    { day: 'Sun', amount: 0 },
   ]);
 
-  const maxEarnings = Math.max(...weeklyEarnings.map(d => d.amount), 1);
+  const maxEarnings = Math.max(...weeklyEarnings.map((d) => d.amount), 1);
 
-  // Active Rides State
   const [activeRides, setActiveRides] = useState([]);
-  const [isLoadingRides, setIsLoadingRides] = useState(false);
-  const [isLoadingStats, setIsLoadingStats] = useState(false);
-
-  // Ride Request matches
   const [rideRequests, setRideRequests] = useState([]);
 
   // Create Ride Form Fields
@@ -72,13 +59,15 @@ function DriverDashboard() {
   const [vehicle, setVehicle] = useState('Sedan');
   const [price, setPrice] = useState('50');
   const [notes, setNotes] = useState('');
-
   const [formStatus, setFormStatus] = useState('');
 
   const intervalRef = useRef(null);
 
-  // Fetch current user details
   useEffect(() => {
+    if (outletContext.user) {
+      setUser(outletContext.user);
+      return;
+    }
     const fetchUserData = async () => {
       try {
         const data = await userService.getCurrentUser();
@@ -87,61 +76,63 @@ function DriverDashboard() {
         }
       } catch (err) {
         console.error('Error fetching user data', err);
-      } finally {
-        setIsLoadingUser(false);
       }
     };
     fetchUserData();
-  }, []);
+  }, [outletContext.user]);
 
   useEffect(() => {
     const path = location.pathname;
     if (path.includes('/driver/create-ride')) {
-      setActiveTab('createRide');
+      setActiveTabState('createRide');
     } else if (path.includes('/driver/active-rides')) {
-      setActiveTab('activeRides');
+      setActiveTabState('activeRides');
     } else if (path.includes('/driver/requests')) {
-      setActiveTab('requests');
+      setActiveTabState('requests');
     } else if (path.includes('/driver/earnings')) {
-      setActiveTab('earnings');
+      setActiveTabState('earnings');
     } else if (path.includes('/driver/history')) {
-      setActiveTab('history');
+      setActiveTabState('history');
     } else {
-      setActiveTab('dashboard');
+      setActiveTabState('dashboard');
     }
   }, [location.pathname]);
 
-  const userName = user ? user.fullName : 'Rahul S.';
-  const userCompany = user && user.vehicleName ? `${user.vehicleName} (${user.vehicleNumber})` : 'Verified Driver';
+  const setActiveTab = (tab) => {
+    setActiveTabState(tab);
+    const routeMap = {
+      dashboard: '/driver/dashboard',
+      createRide: '/driver/create-ride',
+      activeRides: '/driver/active-rides',
+      requests: '/driver/requests',
+      earnings: '/driver/earnings',
+      history: '/driver/history',
+    };
+    if (routeMap[tab] && location.pathname !== routeMap[tab]) {
+      navigate(routeMap[tab]);
+    }
+  };
 
-  // Fetch dashboard stats dynamically from backend
+  const userName = user ? user.fullName : 'Driver';
+
   const fetchDashboardStats = async () => {
-    setIsLoadingStats(true);
     try {
       const data = await dashboardService.getDriverStats();
       if (data.success) {
         setStats(data.stats);
-        if (data.rideRequests) {
-          setRideRequests(data.rideRequests);
-        }
-        if (data.weeklyEarnings) {
-          setWeeklyEarnings(data.weeklyEarnings);
-        }
+        if (data.rideRequests) setRideRequests(data.rideRequests);
+        if (data.weeklyEarnings) setWeeklyEarnings(data.weeklyEarnings);
       }
     } catch (err) {
       console.error('Error fetching driver dashboard stats:', err);
-    } finally {
-      setIsLoadingStats(false);
     }
   };
 
-  // Fetch driver's active rides from backend
   const fetchRides = async () => {
-    setIsLoadingRides(true);
     try {
       const data = await rideService.getDriverRides();
       if (data.success) {
-        const mappedRides = data.rides.map(ride => ({
+        const mappedRides = data.rides.map((ride) => ({
           id: ride._id,
           pickup: ride.pickupLocation,
           dropoff: ride.dropLocation,
@@ -151,54 +142,46 @@ function DriverDashboard() {
           vehicle: ride.vehicleType,
           price: ride.pricePerSeat,
           passengersCount: ride.passengers ? ride.passengers.length : 0,
-          status: ride.status === 'active' ? 'Active - Matching' : (ride.status === 'cancelled' ? 'Cancelled' : 'Completed'),
-          notes: ride.notes
+          status:
+            ride.status === 'active'
+              ? 'Active - Matching'
+              : ride.status === 'cancelled'
+              ? 'Cancelled'
+              : 'Completed',
+          notes: ride.notes,
         }));
         setActiveRides(mappedRides);
       }
     } catch (err) {
       console.error('Error fetching driver rides:', err);
-    } finally {
-      setIsLoadingRides(false);
     }
   };
 
   const refreshData = async () => {
-    await Promise.all([
-      fetchDashboardStats(),
-      fetchRides()
-    ]);
+    await Promise.all([fetchDashboardStats(), fetchRides()]);
   };
 
   useEffect(() => {
     if (user) {
       refreshData();
-
-      // Setup lightweight polling using useRef interval
       intervalRef.current = setInterval(() => {
         refreshData();
       }, 20000);
-
       return () => {
-        if (intervalRef.current) {
-          clearInterval(intervalRef.current);
-        }
+        if (intervalRef.current) clearInterval(intervalRef.current);
       };
     }
   }, [user]);
 
-  // Past ride history dynamically populated from real driver rides in database
-  const historyList = activeRides.map(r => ({
+  const historyList = activeRides.map((r) => ({
     id: r.id,
     route: `${r.pickup} → ${r.dropoff}`,
     date: `${r.date} (${r.time})`,
     passengers: r.passengersCount || 0,
     earned: (r.passengersCount || 0) * (r.price || 0),
-    status: r.status
+    status: r.status,
   }));
 
-
-  // Helper to format current time e.g. "9:14 AM"
   const getFormattedTime = () => {
     const now = new Date();
     let hours = now.getHours();
@@ -210,11 +193,10 @@ function DriverDashboard() {
     return `${hours}:${minutesStr} ${ampm}`;
   };
 
-  // Handle Create Ride
   const handleCreateRide = async (e) => {
     e.preventDefault();
     if (!pickup.trim() || !dropoff.trim() || !date || !time) {
-      alert('Please fill out all required route parameters.');
+      toast.error('Please fill out all required route parameters.');
       return;
     }
 
@@ -229,20 +211,19 @@ function DriverDashboard() {
         availableSeats: parseInt(seats, 10),
         pricePerSeat: parseInt(price, 10),
         vehicleType: vehicle,
-        notes: notes
+        notes,
       });
 
       if (data.success) {
-        // Log Activity
         const newActivity = {
           id: Date.now(),
           text: `Created new route ${pickup} → ${dropoff}`,
-          time: "Just now",
-          type: "create"
+          time: 'Just now',
+          type: 'create',
         };
-        setActivities(prev => [newActivity, ...prev]);
+        setActivities((prev) => [newActivity, ...prev]);
+        toast.success(`Ride pool published: ${pickup} → ${dropoff}`);
 
-        // Clear form
         setPickup('');
         setDropoff('');
         setDate('');
@@ -252,58 +233,49 @@ function DriverDashboard() {
         setNotes('');
 
         setFormStatus('Ride pool created and is now active for matching.');
-
-        // Reload rides list immediately
         await refreshData();
-
-        setTimeout(() => setFormStatus(''), 3000);
+        setTimeout(() => setFormStatus(''), 4000);
       }
     } catch (err) {
-      alert(err.message || 'Failed to create ride pool');
+      toast.error(err.message || 'Failed to create ride pool');
       setFormStatus('');
     }
   };
 
-  // Handle Cancel Ride
   const handleCancelRide = async (rideId) => {
     if (!window.confirm('Are you sure you want to cancel this ride pool?')) return;
 
     try {
       const data = await rideService.cancelRide(rideId);
       if (data.success) {
-        // Log Activity
         const newActivity = {
           id: Date.now(),
-          text: `Cancelled pool request`,
-          time: "Just now",
-          type: "decline"
+          text: 'Cancelled pool request',
+          time: 'Just now',
+          type: 'decline',
         };
-        setActivities(prev => [newActivity, ...prev]);
-
-        // Reload list immediately
+        setActivities((prev) => [newActivity, ...prev]);
+        toast.info('Ride pool cancelled.');
         await refreshData();
       }
     } catch (err) {
-      alert(err.message || 'Failed to cancel ride');
+      toast.error(err.message || 'Failed to cancel ride');
     }
   };
 
-  // Handle Accept Request (local visual confirmation / list cleanup since passenger is already joined)
   const handleAcceptRequest = (requestId, rideId, passengerName) => {
-    // Just log activity and remove from local rideRequests list
     const newActivity = {
       id: Date.now(),
       text: `✓ Confirmed ${passengerName} — ${getFormattedTime()}`,
-      time: "Just now",
-      type: "accept"
+      time: 'Just now',
+      type: 'accept',
     };
-    setActivities(prevAct => [newActivity, ...prevAct]);
-    setRideRequests(prev => prev.filter(req => req.id !== requestId));
+    setActivities((prevAct) => [newActivity, ...prevAct]);
+    setRideRequests((prev) => prev.filter((req) => req.id !== requestId));
+    toast.success(`Accepted ${passengerName}`);
   };
 
-  // Handle Reject Request / Remove Passenger from Ride (calls backend removePassenger API)
   const handleRejectRequest = async (requestId, passengerName) => {
-    // requestId is formatted as `rideId-passengerId`
     const [rideId, passengerId] = requestId.split('-');
     if (!rideId || !passengerId) return;
 
@@ -315,26 +287,21 @@ function DriverDashboard() {
         const newActivity = {
           id: Date.now(),
           text: `✗ Removed ${passengerName} — ${getFormattedTime()}`,
-          time: "Just now",
-          type: "decline"
+          time: 'Just now',
+          type: 'decline',
         };
-        setActivities(prev => [newActivity, ...prev]);
-        setRideRequests(prev => prev.filter(req => req.id !== requestId));
-
-        // Refresh statistics and lists
+        setActivities((prev) => [newActivity, ...prev]);
+        setRideRequests((prev) => prev.filter((req) => req.id !== requestId));
+        toast.info(`Removed ${passengerName}`);
         await refreshData();
       }
     } catch (err) {
-      alert(err.message || 'Failed to remove passenger');
+      toast.error(err.message || 'Failed to remove passenger');
     }
   };
 
-  const handleSettingsNavigation = () => {
-    navigate('/driver/profile');
-  };
-
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="space-y-6">
       {activeTab === 'dashboard' && (
         <DriverOverview
           stats={stats}
@@ -372,10 +339,7 @@ function DriverDashboard() {
       )}
 
       {activeTab === 'activeRides' && (
-        <ActiveRides
-          activeRides={activeRides}
-          handleCancelRide={handleCancelRide}
-        />
+        <ActiveRides activeRides={activeRides} handleCancelRide={handleCancelRide} />
       )}
 
       {activeTab === 'requests' && (
@@ -387,18 +351,10 @@ function DriverDashboard() {
       )}
 
       {activeTab === 'earnings' && (
-        <Earnings
-          stats={stats}
-          weeklyEarnings={weeklyEarnings}
-          maxEarnings={maxEarnings}
-        />
+        <Earnings stats={stats} weeklyEarnings={weeklyEarnings} maxEarnings={maxEarnings} />
       )}
 
-      {activeTab === 'history' && (
-        <RideHistory
-          historyList={historyList}
-        />
-      )}
+      {activeTab === 'history' && <RideHistory historyList={historyList} />}
     </div>
   );
 }

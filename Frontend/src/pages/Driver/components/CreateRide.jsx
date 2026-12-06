@@ -1,5 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { FaPlusCircle } from 'react-icons/fa';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, PlusCircle } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 function CreateRide({
   pickup,
@@ -19,20 +33,14 @@ function CreateRide({
   notes,
   setNotes,
   formStatus,
-  handleCreateRide
+  handleCreateRide,
 }) {
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
     const tempErrors = {};
-    
-    if (pickup && !pickup.trim()) {
-      tempErrors.pickup = 'Pickup location is required';
-    }
-    
-    if (dropoff && !dropoff.trim()) {
-      tempErrors.dropoff = 'Drop location is required';
-    }
+    if (pickup && !pickup.trim()) tempErrors.pickup = 'Pickup location is required';
+    if (dropoff && !dropoff.trim()) tempErrors.dropoff = 'Drop location is required';
 
     if (date) {
       const selectedDate = new Date(date);
@@ -68,148 +76,142 @@ function CreateRide({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <h1 className="text-2xl font-black text-white font-display">Create Ride Pool</h1>
-        <p className="text-xs text-slate-400">Establish a route and share matching empty seats on your daily commute path.</p>
+        <h2 className="text-2xl font-bold">Create Ride Pool</h2>
+        <p className="text-sm text-muted-foreground">
+          Publish a route and share empty seats along your daily commute path.
+        </p>
       </div>
 
-      <div className="bg-gradient-to-b from-slate-900 to-[#0e1425] border border-slate-800 rounded-3xl p-6 md:p-8 max-w-2xl relative shadow-2xl">
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-400 rounded-t-3xl"></div>
+      {formStatus && (
+        <Alert className="border-success/40 bg-success/10">
+          <CheckCircle2 className="h-4 w-4 text-success" />
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{formStatus}</span>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/driver/active-rides">View Active Rides</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
-        {formStatus && (
-          <div className="p-3 bg-emerald-950/20 border border-emerald-500/20 text-emerald-400 text-xs font-bold rounded-xl animate-fadeIn mb-6">
-            {formStatus}
-          </div>
-        )}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Pool Route & Schedule</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateRide} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-pickup">Pickup Location</Label>
+                <Input
+                  id="cr-pickup"
+                  value={pickup}
+                  onChange={(e) => setPickup(e.target.value)}
+                  placeholder="e.g. Ameerpet"
+                  required
+                />
+                {errors.pickup && <p className="text-xs text-destructive">{errors.pickup}</p>}
+              </div>
 
-        <form onSubmit={handleCreateRide} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Pickup Location</label>
-              <input
-                type="text"
-                value={pickup}
-                onChange={(e) => setPickup(e.target.value)}
-                placeholder="e.g. Ameerpet"
-                required
-                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl text-xs text-white placeholder-slate-650 focus:outline-none transition-colors ${
-                  errors.pickup ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                }`}
-              />
-              {errors.pickup && <p className="text-red-400 text-[10px] mt-1">{errors.pickup}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Drop Location</label>
-              <input
-                type="text"
-                value={dropoff}
-                onChange={(e) => setDropoff(e.target.value)}
-                placeholder="e.g. Hitech City"
-                required
-                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl text-xs text-white placeholder-slate-650 focus:outline-none transition-colors ${
-                  errors.dropoff ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                }`}
-              />
-              {errors.dropoff && <p className="text-red-400 text-[10px] mt-1">{errors.dropoff}</p>}
-            </div>
-          </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-dropoff">Drop-off Location</Label>
+                <Input
+                  id="cr-dropoff"
+                  value={dropoff}
+                  onChange={(e) => setDropoff(e.target.value)}
+                  placeholder="e.g. Hitech City"
+                  required
+                />
+                {errors.dropoff && <p className="text-xs text-destructive">{errors.dropoff}</p>}
+              </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Departure Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none transition-colors ${
-                  errors.date ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                }`}
-              />
-              {errors.date && <p className="text-red-400 text-[10px] mt-1">{errors.date}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Departure Time</label>
-              <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                required
-                className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500/50"
-              />
-            </div>
-          </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-date">Departure Date</Label>
+                <Input
+                  id="cr-date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                />
+                {errors.date && <p className="text-xs text-destructive">{errors.date}</p>}
+              </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Available Seats</label>
-              <input
-                type="number"
-                min="1"
-                max="8"
-                value={seats}
-                onChange={(e) => setSeats(e.target.value)}
-                required
-                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none transition-colors ${
-                  errors.seats ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                }`}
-              />
-              {errors.seats && <p className="text-red-400 text-[10px] mt-1">{errors.seats}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Vehicle Class</label>
-              <select
-                value={vehicle}
-                onChange={(e) => setVehicle(e.target.value)}
-                className="w-full px-3 py-2.5 bg-slate-955 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500/50"
-              >
-                <option value="Hatchback">Hatchback</option>
-                <option value="Sedan">Sedan</option>
-                <option value="SUV">SUV</option>
-                <option value="Auto">Auto</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Price per Seat (₹)</label>
-              <input
-                type="number"
-                min="10"
-                max="300"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                required
-                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl text-xs text-white focus:outline-none transition-colors ${
-                  errors.price ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                }`}
-              />
-              {errors.price && <p className="text-red-400 text-[10px] mt-1">{errors.price}</p>}
-            </div>
-          </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-time">Departure Time</Label>
+                <Input
+                  id="cr-time"
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  required
+                />
+              </div>
 
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Route Instructions / Notes</label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Please wait near Google Building gate 2"
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-650 h-20 focus:outline-none focus:border-emerald-500/50 resize-none"
-            />
-          </div>
+              <div className="space-y-1.5">
+                <Label>Vehicle Class</Label>
+                <Select value={vehicle} onValueChange={setVehicle}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Hatchback">Hatchback</SelectItem>
+                    <SelectItem value="Sedan">Sedan</SelectItem>
+                    <SelectItem value="SUV">SUV</SelectItem>
+                    <SelectItem value="Auto">Auto</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={isFormInvalid()}
-              className={`py-3 px-6 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-bold rounded-xl text-xs active:scale-98 transition-all flex items-center justify-center gap-1.5 font-display uppercase tracking-wide ${
-                isFormInvalid() ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-              }`}
-            >
-              <FaPlusCircle /> Register Ride Pool
-            </button>
-          </div>
-        </form>
-      </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cr-seats">Seats</Label>
+                  <Input
+                    id="cr-seats"
+                    type="number"
+                    min={1}
+                    max={8}
+                    value={seats}
+                    onChange={(e) => setSeats(e.target.value)}
+                    required
+                  />
+                  {errors.seats && <p className="text-xs text-destructive">{errors.seats}</p>}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cr-fare">Fare / Seat (₹)</Label>
+                  <Input
+                    id="cr-fare"
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    required
+                  />
+                  {errors.price && <p className="text-xs text-destructive">{errors.price}</p>}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cr-notes">Route Notes</Label>
+              <Textarea
+                id="cr-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Pickup gate, luggage allowance, AC preference..."
+              />
+            </div>
+
+            <Button type="submit" className="w-full" disabled={isFormInvalid()}>
+              <PlusCircle className="mr-1.5 h-4 w-4" />
+              Publish Ride Pool
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -1,0 +1,233 @@
+import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Search,
+  Ticket,
+  History,
+  MapPin,
+  User,
+  PlusCircle,
+  Car,
+  Inbox,
+  Wallet,
+  Users,
+  ShieldCheck,
+  BarChart3,
+  Route as RouteIcon,
+  Menu,
+  LogOut,
+  ChevronDown,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Logo } from '@/components/common/Logo';
+
+const NAV_BY_ROLE = {
+  passenger: [
+    { label: 'Dashboard', to: '/passenger/dashboard', icon: LayoutDashboard },
+    { label: 'Find Rides', to: '/passenger/find-rides', icon: Search },
+    { label: 'My Bookings', to: '/passenger/bookings', icon: Ticket, badgeKey: 'bookings' },
+    { label: 'Ride History', to: '/passenger/history', icon: History },
+    { label: 'Saved Routes', to: '/passenger/routes', icon: MapPin },
+    { label: 'Profile', to: '/passenger/profile', icon: User },
+  ],
+  driver: [
+    { label: 'Dashboard', to: '/driver/dashboard', icon: LayoutDashboard },
+    { label: 'Create Ride', to: '/driver/create-ride', icon: PlusCircle },
+    { label: 'Active Rides', to: '/driver/active-rides', icon: Car, badgeKey: 'activeRides' },
+    { label: 'Ride Requests', to: '/driver/requests', icon: Inbox, badgeKey: 'requests' },
+    { label: 'Earnings', to: '/driver/earnings', icon: Wallet },
+    { label: 'Ride History', to: '/driver/history', icon: History },
+    { label: 'Profile', to: '/driver/profile', icon: User },
+  ],
+  admin: [
+    { label: 'Dashboard', to: '/admin/dashboard', icon: LayoutDashboard },
+    { label: 'Passengers', to: '/admin/users', icon: Users },
+    { label: 'Drivers', to: '/admin/drivers', icon: Car },
+    { label: 'Verifications', to: '/admin/verifications', icon: ShieldCheck },
+    { label: 'Revenue Analytics', to: '/admin/revenue', icon: BarChart3 },
+    { label: 'Ride Pools Ledger', to: '/admin/rides', icon: RouteIcon },
+    { label: 'Profile', to: '/admin/profile', icon: User },
+  ],
+};
+
+const TITLE_BY_PATH = {
+  '/passenger/dashboard': 'Passenger Dashboard',
+  '/passenger/find-rides': 'Find Rides',
+  '/passenger/bookings': 'My Bookings',
+  '/passenger/history': 'Ride History',
+  '/passenger/routes': 'Saved Routes',
+  '/passenger/profile': 'Passenger Profile',
+  '/driver/dashboard': 'Driver Dashboard',
+  '/driver/create-ride': 'Create Ride Pool',
+  '/driver/active-rides': 'Active Rides',
+  '/driver/requests': 'Ride Requests',
+  '/driver/earnings': 'Earnings',
+  '/driver/history': 'Ride History',
+  '/driver/profile': 'Driver Profile',
+  '/admin/dashboard': 'Admin Dashboard',
+  '/admin/users': 'Passenger Management',
+  '/admin/drivers': 'Driver Management',
+  '/admin/verifications': 'Driver Verifications',
+  '/admin/revenue': 'Revenue Analytics',
+  '/admin/rides': 'Ride Pools Ledger',
+  '/admin/profile': 'Admin Profile',
+};
+
+export function RoleShell({ role, title, user, badges = {}, children }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const navItems = NAV_BY_ROLE[role] || [];
+  const resolvedTitle = title || TITLE_BY_PATH[pathname] || 'Dashboard';
+  const displayName = user?.fullName || (role === 'admin' ? 'Admin' : role === 'driver' ? 'Driver' : 'Passenger');
+  const displaySubtitle =
+    role === 'driver' && user?.vehicleName
+      ? `${user.vehicleName}${user.vehicleNumber ? ` · ${user.vehicleNumber}` : ''}`
+      : user?.company || `${role} account`;
+
+  const handleLogout = () => {
+    sessionStorage.clear();
+    navigate('/login', { replace: true });
+  };
+
+  const renderNav = (onSelect) => (
+    <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
+      {navItems.map((item) => {
+        const active = pathname === item.to;
+        const badgeCount = item.badgeKey ? badges[item.badgeKey] : 0;
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            onClick={onSelect}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+              active
+                ? 'bg-sidebar-primary text-sidebar-primary-foreground'
+                : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+            }`}
+          >
+            <item.icon className="h-4 w-4 shrink-0" />
+            <span className="flex-1 truncate">{item.label}</span>
+            {badgeCount > 0 && (
+              <Badge
+                variant={active ? 'secondary' : 'default'}
+                className="h-5 min-w-5 justify-center rounded-full px-1.5 text-[11px] font-bold"
+              >
+                {badgeCount}
+              </Badge>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="flex min-h-screen w-full bg-background text-foreground">
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+        <div className="flex h-16 items-center border-b border-sidebar-border px-5">
+          <Logo inverted />
+        </div>
+        {renderNav()}
+        <div className="border-t border-sidebar-border p-3">
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-card px-4 lg:px-6">
+          <div className="flex items-center gap-3">
+            <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
+                  <Menu className="h-5 w-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent
+                side="left"
+                className="flex w-64 flex-col border-sidebar-border bg-sidebar p-0 text-sidebar-foreground"
+              >
+                <div className="flex h-16 items-center border-b border-sidebar-border px-5">
+                  <Logo inverted />
+                </div>
+                {renderNav(() => setDrawerOpen(false))}
+                <div className="border-t border-sidebar-border p-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      handleLogout();
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </SheetContent>
+            </Sheet>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">{resolvedTitle}</h1>
+          </div>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  {displayName.charAt(0).toUpperCase()}
+                </span>
+                <span className="hidden sm:inline">{displayName}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <div className="px-2 py-1.5">
+                <p className="truncate text-xs font-semibold text-foreground">{displayName}</p>
+                <p className="truncate text-xs text-muted-foreground capitalize">{displaySubtitle}</p>
+              </div>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link to={`/${role}/profile`}>Profile Settings</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/">Public Home</Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={handleLogout}
+                className="text-destructive focus:text-destructive"
+              >
+                <LogOut className="mr-2 h-4 w-4" /> Sign Out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
+
+        <main className="flex-1 p-4 lg:p-6">
+          <div className="mx-auto w-full max-w-7xl">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default RoleShell;

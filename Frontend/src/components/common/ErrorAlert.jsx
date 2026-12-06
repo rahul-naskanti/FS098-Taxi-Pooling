@@ -1,25 +1,35 @@
 import React from 'react';
-import { FaExclamationTriangle, FaRedo } from 'react-icons/fa';
+import { AlertTriangle, RotateCw } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 
 function ErrorAlert({ message, onRetry }) {
   return (
-    <div className="p-5 bg-red-950/20 border border-red-500/25 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fadeIn my-4">
-      <div className="flex items-start sm:items-center gap-3 text-red-400">
-        <FaExclamationTriangle className="text-xl shrink-0 mt-0.5 sm:mt-0" />
+    <Alert variant="destructive" className="my-4 bg-destructive/5">
+      <AlertTriangle className="h-4 w-4" />
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h4 className="text-xs font-black uppercase tracking-wider">System Exception Occurred</h4>
-          <p className="text-xs text-slate-300 mt-1 font-sans">{message || 'Unable to sync updates with server database pools.'}</p>
+          <AlertTitle className="text-xs font-semibold uppercase tracking-wider">
+            Unable to Load Data
+          </AlertTitle>
+          <AlertDescription className="text-xs">
+            {message || 'Unable to sync updates with server database pools.'}
+          </AlertDescription>
         </div>
+        {onRetry && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onRetry}
+            className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+          >
+            <RotateCw className="mr-1.5 h-3.5 w-3.5" />
+            Retry
+          </Button>
+        )}
       </div>
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="px-4 py-2 bg-red-500/10 hover:bg-red-500/15 border border-red-500/30 hover:border-red-500/50 text-red-400 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-98 transition-all shrink-0 cursor-pointer"
-        >
-          <FaRedo className="text-[10px]" /> Retry Fetch
-        </button>
-      )}
-    </div>
+    </Alert>
   );
 }
 

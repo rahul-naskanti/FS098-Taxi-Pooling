@@ -1,15 +1,22 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FaEnvelope, FaLock, FaCarSide, FaUser } from 'react-icons/fa';
-import { authService } from '../../services/authService';
-import { validateEmail } from '../../utils/auth';
+import { Mail, Lock, AlertCircle } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Logo } from '@/components/common/Logo';
+import { authService } from '@/services/authService';
+import { validateEmail } from '@/utils/auth';
 
 function Login() {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
-    role: 'passenger' // Default role
+    role: 'passenger',
   });
 
   const [errors, setErrors] = useState({});
@@ -18,34 +25,37 @@ function Login() {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value
-    });
-    // Clear validation error when typing
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
     if (errors[name]) {
-      setErrors({ ...errors, [name]: '' });
+      setErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+    if (serverError) {
+      setServerError('');
     }
   };
 
   const handleRoleChange = (selectedRole) => {
-    setFormData({
-      ...formData,
-      role: selectedRole
-    });
+    setFormData((prev) => ({
+      ...prev,
+      role: selectedRole === 'driver' ? 'driver' : 'passenger',
+    }));
+    setServerError('');
   };
 
   const validateForm = () => {
     const tempErrors = {};
     if (!formData.email) {
-      tempErrors.email = "Email is required";
+      tempErrors.email = 'Email is required';
     } else if (!validateEmail(formData.email)) {
-      tempErrors.email = "Please enter a valid email address";
+      tempErrors.email = 'Please enter a valid email address';
     }
     if (!formData.password) {
-      tempErrors.password = "Password is required";
+      tempErrors.password = 'Password is required';
     } else if (formData.password.length < 6) {
-      tempErrors.password = "Password must be at least 6 characters";
+      tempErrors.password = 'Password must be at least 6 characters';
     }
     setErrors(tempErrors);
     return Object.keys(tempErrors).length === 0;
@@ -61,7 +71,6 @@ function Login() {
     try {
       const data = await authService.login(formData.email, formData.password);
 
-      // Save info in session storage
       sessionStorage.setItem('token', data.token);
       sessionStorage.setItem('role', data.role);
 
@@ -80,131 +89,95 @@ function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] flex flex-col justify-center items-center px-4 relative overflow-hidden text-slate-200">
-      {/* Decorative background glows */}
-      <div className="absolute top-1/10 left-1/4 w-72 h-72 bg-emerald-500/5 rounded-full blur-3xl -z-10 animate-pulse"></div>
-      <div className="absolute bottom-1/10 right-1/4 w-80 h-80 bg-teal-500/5 rounded-full blur-3xl -z-10 animate-pulse" style={{ animationDuration: '6s' }}></div>
-
-      {/* Back to Home Logo */}
-      <div className="mb-8">
-        <Link to="/" className="flex items-center gap-3 cursor-pointer group">
-          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 text-slate-950 shadow-lg shadow-emerald-500/20 group-hover:scale-105 transition-transform">
-            <FaCarSide className="text-xl" />
-          </div>
-          <span className="text-2xl font-bold tracking-tight text-white font-display">
-            FS098 <span className="bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">TaxiPool</span>
-          </span>
-        </Link>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
+      <div className="mb-6">
+        <Logo />
       </div>
 
-      {/* Login Card */}
-      <div className="w-full max-w-md bg-gradient-to-b from-slate-900 to-[#0e1526] border border-slate-800 rounded-3xl p-8 shadow-2xl relative">
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-400 rounded-t-3xl"></div>
+      <Card className="w-full max-w-md shadow-md">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Welcome back</CardTitle>
+          <CardDescription>Log in to manage your pool and search matches</CardDescription>
+        </CardHeader>
 
-        <h2 className="text-2xl font-extrabold text-white text-center font-display mb-2">Welcome Back</h2>
-        <p className="text-slate-400 text-sm text-center mb-8 font-sans">
-          Log in to manage your pool and search matches
-        </p>
+        <CardContent className="space-y-5">
+          <Tabs value={formData.role} onValueChange={handleRoleChange}>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="passenger">Passenger</TabsTrigger>
+              <TabsTrigger value="driver">Driver</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-        {serverError && (
-          <div className="p-3 bg-red-950/20 border border-red-500/20 text-red-400 text-xs font-bold rounded-xl animate-fadeIn mb-4">
-            {serverError}
-          </div>
-        )}
+          {serverError && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{serverError}</AlertDescription>
+            </Alert>
+          )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-
-          {/* Role Tab Selector */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Select Role</label>
-            <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800/80">
-              <button
-                type="button"
-                onClick={() => handleRoleChange('passenger')}
-                className={`py-2 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${formData.role === 'passenger'
-                    ? 'bg-gradient-to-r from-emerald-500/15 to-teal-500/15 border border-emerald-500/35 text-emerald-400 shadow-sm'
-                    : 'border border-transparent text-slate-400 hover:text-white'
-                  }`}
-              >
-                <FaUser className="text-xs" /> Passenger
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRoleChange('driver')}
-                className={`py-2 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${formData.role === 'driver'
-                    ? 'bg-gradient-to-r from-emerald-500/15 to-teal-500/15 border border-emerald-500/35 text-emerald-400 shadow-sm'
-                    : 'border border-transparent text-slate-400 hover:text-white'
-                  }`}
-              >
-                <FaCarSide className="text-xs" /> Driver
-              </button>
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <Label htmlFor="login-email">Email</Label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="login-email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  placeholder="you@example.com"
+                  className={`pl-9 ${errors.email ? 'border-destructive focus-visible:ring-destructive' : ''}`}
+                  required
+                />
+              </div>
+              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
             </div>
-          </div>
 
-          {/* Email Input */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Email Address</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                <FaEnvelope className="text-sm" />
-              </span>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                className={`w-full pl-10 pr-4 py-3 bg-slate-950 border rounded-xl text-sm focus:outline-none transition-colors ${errors.email ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                  }`}
-                placeholder="you@example.com"
-              />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="login-password">Password</Label>
+                <button
+                  type="button"
+                  onClick={() => setServerError('Please contact your TaxiPool administrator to reset your password.')}
+                  className="cursor-pointer text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="login-password"
+                  type="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleInputChange}
+                  placeholder="••••••••"
+                  className={`pl-9 ${errors.password ? 'border-destructive focus-visible:ring-destructive' : ''}`}
+                  required
+                />
+              </div>
+              {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
             </div>
-            {errors.email && <p className="text-red-400 text-xs mt-1">{errors.email}</p>}
-          </div>
 
-          {/* Password Input */}
-          <div className="space-y-2">
-            <div className="flex justify-between items-center">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Password</label>
-              <a href="#" className="text-xs text-emerald-400 hover:text-emerald-300 transition-colors">Forgot Password?</a>
-            </div>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
-                <FaLock className="text-sm" />
-              </span>
-              <input
-                type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleInputChange}
-                className={`w-full pl-10 pr-4 py-3 bg-slate-950 border rounded-xl text-sm focus:outline-none transition-colors ${errors.password ? 'border-red-500/50 focus:border-red-500' : 'border-slate-800 focus:border-emerald-500/50'
-                  }`}
-                placeholder="••••••••"
-              />
-            </div>
-            {errors.password && <p className="text-red-400 text-xs mt-1">{errors.password}</p>}
-          </div>
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={isLoading || Object.keys(errors).some((k) => errors[k])}
+            >
+              {isLoading ? 'Authenticating...' : 'Sign In'}
+            </Button>
+          </form>
 
-          {/* Submit Button */}
-          <button
-            type="submit"
-            disabled={isLoading || Object.keys(errors).some(k => errors[k])}
-            className={`w-full py-3.5 mt-2 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-bold rounded-xl shadow-lg shadow-emerald-500/10 active:scale-98 transition-all font-display ${isLoading || Object.keys(errors).some(k => errors[k]) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-              }`}
-          >
-            {isLoading ? 'Authenticating...' : 'Log In'}
-          </button>
-        </form>
-
-        {/* Redirect section */}
-        <div className="mt-8 text-center border-t border-slate-800/80 pt-6">
-          <p className="text-sm text-slate-400">
-            Don't have an account?{' '}
-            <Link to="/signup" className="text-emerald-400 font-semibold hover:text-emerald-300 transition-colors">
-              Sign Up
+          <p className="text-center text-sm text-muted-foreground">
+            New to FS098 TaxiPool?{' '}
+            <Link to="/signup" className="font-semibold text-foreground underline underline-offset-4">
+              Create an account
             </Link>
           </p>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

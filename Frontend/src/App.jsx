@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Toaster } from '@/components/ui/sonner';
 
 // Lazy load route pages
 const HomePage = lazy(() => import('./pages/Home/HomePage.jsx'));
@@ -22,21 +23,14 @@ const PassengerLayout = lazy(() => import('./components/layouts/PassengerLayout.
 const DriverLayout = lazy(() => import('./components/layouts/DriverLayout.jsx'));
 const AdminLayout = lazy(() => import('./components/layouts/AdminLayout.jsx'));
 
-// Premium modern skeleton loader fallback
 const PageLoaderFallback = () => (
-  <div className="min-h-screen bg-[#0a0d17] flex items-center justify-center text-slate-200">
+  <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
     <div className="flex flex-col items-center gap-3">
-      <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-      <p className="text-xs text-slate-400 font-medium">Loading premium interface...</p>
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      <p className="text-xs font-medium text-muted-foreground">Loading interface...</p>
     </div>
   </div>
 );
-
-function AdminRoute({ children }) {
-  const role = sessionStorage.getItem('role');
-  const token = sessionStorage.getItem('token');
-  return (token && role === 'admin') ? children : <Navigate to="/login" replace />;
-}
 
 function App() {
   return (
@@ -46,7 +40,7 @@ function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          
+
           {/* Passenger Nested Routes */}
           <Route path="/passenger" element={<PassengerLayout />}>
             <Route index element={<Navigate to="/passenger/dashboard" replace />} />
@@ -57,7 +51,7 @@ function App() {
             <Route path="routes" element={<PassengerDashboard />} />
             <Route path="profile" element={<PassengerProfile />} />
           </Route>
-          
+
           {/* Driver Nested Routes */}
           <Route path="/driver" element={<DriverLayout />}>
             <Route index element={<Navigate to="/driver/dashboard" replace />} />
@@ -83,6 +77,7 @@ function App() {
           </Route>
         </Routes>
       </Suspense>
+      <Toaster position="top-right" richColors />
     </BrowserRouter>
   );
 }

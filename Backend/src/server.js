@@ -8,20 +8,27 @@ const { initSocket } = require('./socket');
 
 const PORT = process.env.PORT || 5000;
 
-// Connect to Database and Redis Cache
-connectDB().then(() => {
-  const migrateDrivers = require('./utils/migrateDrivers');
-  migrateDrivers();
-});
-initRedis();
-
-// Create HTTP Server & Attach Socket.IO Engine
 const server = http.createServer(app);
-initSocket(server);
 
-// Start HTTP Server
-server.listen(PORT, () => {
-  console.log(`📡 Server with Real-Time WebSockets is running on port ${PORT}`);
+const startServer = async () => {
+  await connectDB();
+  const migrateDrivers = require('./utils/migrateDrivers');
+  await migrateDrivers();
+  initRedis();
+  initSocket(server);
+
+  server.listen(PORT, () => {
+    console.log(`📡 Server with Real-Time WebSockets is running on port ${PORT}`);
+  });
+};
+
+startServer().catch((error) => {
+  // Connection errors may contain credentials or connection-string details.
+  const reason = error.message === 'MONGO_URI is required in production'
+    ? error.message
+    : error.name;
+  console.error(`Backend startup failed: ${reason}`);
+  process.exit(1);
 });
 
 // Production Graceful Shutdown Handlers
