@@ -6,6 +6,7 @@ const {
   verifyRefreshToken,
   getCookieOptions
 } = require('../utils/generateToken');
+const { uploadToCloudinary } = require('../utils/cloudinary');
 const AppError = require('../utils/AppError');
 
 // Helper to issue tokens and set HTTP-only cookie
@@ -65,7 +66,9 @@ const registerUser = async (req, res) => {
   const userExists = await User.findOne({ email });
   const driverExists = await Driver.findOne({ email });
   if (userExists || driverExists) {
-    throw new AppError('A user with this email address already exists', 400);
+    throw new AppError('A user with this email address already exists', 400, [
+      { field: 'email', message: 'A user with this email address already exists' }
+    ]);
   }
 
   if (userRole === 'driver') {
@@ -73,11 +76,55 @@ const registerUser = async (req, res) => {
     const rcDocumentFile = req.files && req.files['rcDocument'] ? req.files['rcDocument'][0] : null;
 
     if (!licenseImageFile) {
-      throw new AppError('Drivers must upload a driving license image', 400);
+      throw new AppError('Drivers must upload a driving license document', 400, [
+        { field: 'licenseImage', message: 'Driving license upload is required' }
+      ]);
     }
 
-    const licenseImagePath = `uploads/${licenseImageFile.filename}`;
-    const rcDocumentPath = rcDocumentFile ? `uploads/${rcDocumentFile.filename}` : '';
+    let licenseMetadata = {};
+    let licenseImagePath = '';
+    if (licenseImageFile.buffer) {
+      const licenseResult = await uploadToCloudinary(
+        licenseImageFile.buffer,
+        'taxi_pooling/driver_docs',
+        `license_${Date.now()}_${licenseImageFile.originalname || 'license'}`
+      );
+      licenseImagePath = licenseResult.secure_url;
+      licenseMetadata = {
+        publicId: licenseResult.public_id,
+        secureUrl: licenseResult.secure_url,
+        resourceType: licenseResult.resource_type || 'image',
+        uploadedAt: new Date()
+      };
+    } else if (licenseImageFile.filename) {
+      licenseImagePath = `uploads/${licenseImageFile.filename}`;
+    }
+
+    let rcMetadata = {};
+    let rcDocumentPath = '';
+    if (rcDocumentFile) {
+      if (rcDocumentFile.buffer) {
+        const rcResult = await uploadToCloudinary(
+          rcDocumentFile.buffer,
+          'taxi_pooling/driver_docs',
+          `rc_${Date.now()}_${rcDocumentFile.originalname || 'rc'}`
+        );
+        rcDocumentPath = rcResult.secure_url;
+        rcMetadata = {
+          publicId: rcResult.public_id,
+          secureUrl: rcResult.secure_url,
+          resourceType: rcResult.resource_type || 'image',
+          uploadedAt: new Date()
+        };
+      } else if (rcDocumentFile.filename) {
+        rcDocumentPath = `uploads/${rcDocumentFile.filename}`;
+      }
+    }
+
+    const parsedSeats =
+      availableSeats !== undefined && availableSeats !== ''
+        ? parseInt(availableSeats, 10) || 0
+        : 0;
 
     const driver = await Driver.create({
       fullName,
@@ -87,7 +134,9 @@ const registerUser = async (req, res) => {
       vehicleName,
       vehicleNumber,
       licenseNumber,
-      availableSeats: parseInt(availableSeats, 10) || 0,
+      availableSeats: parsedSeats,
+      ...(licenseMetadata.secureUrl && { licenseDocument: licenseMetadata }),
+      ...(rcMetadata.secureUrl && { rcDocument: rcMetadata }),
       uploadedDocuments: {
         licenseImage: licenseImagePath,
         rcDocument: rcDocumentPath,

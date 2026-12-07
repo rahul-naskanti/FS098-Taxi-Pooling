@@ -51,7 +51,6 @@ const driverSchema = new mongoose.Schema(
     },
     availableSeats: {
       type: Number,
-      required: [true, 'Available seats count is required'],
       default: 0
     },
     company: {

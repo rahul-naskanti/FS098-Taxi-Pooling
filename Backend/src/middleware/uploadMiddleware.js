@@ -17,7 +17,8 @@ const fileFilter = (req, file, cb) => {
   if (mimeTypeValid && extValid) {
     cb(null, true);
   } else {
-    cb(new AppError('Invalid file format. Only JPG, JPEG, PNG, and PDF files are allowed.', 400), false);
+    const msg = 'Invalid file format. Only JPG, JPEG, PNG, and PDF files are allowed.';
+    cb(new AppError(msg, 400, [{ field: file.fieldname || 'file', message: msg }]), false);
   }
 };
 

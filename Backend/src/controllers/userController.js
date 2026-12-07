@@ -75,7 +75,9 @@ const updateProfile = async (req, res) => {
     driver.vehicleName = vehicleName;
     driver.vehicleNumber = vehicleNumber;
     driver.licenseNumber = licenseNumber;
-    driver.availableSeats = Number(availableSeats) || 0;
+    if (availableSeats !== undefined && availableSeats !== '') {
+      driver.availableSeats = Number(availableSeats) || 0;
+    }
 
     if (password && password.trim() !== '') {
       if (password.length < 6) {

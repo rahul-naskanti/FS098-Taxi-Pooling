@@ -74,6 +74,311 @@ describe('Sprint 2, 3, 4, 5, 6, 7, 8 & 9: Full Engineering Test Suite', () => {
       User.create.mockRestore();
     });
 
+    it('1b. Duplicate Email Registration - Returns 400 with field-level email error', async () => {
+      jest.spyOn(User, 'findOne').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439011',
+        email: 'dup@example.com',
+      });
+      jest.spyOn(Driver, 'findOne').mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post('/api/auth/register')
+        .send({
+          fullName: 'Duplicate User',
+          email: 'dup@example.com',
+          phone: '9876543210',
+          password: 'password123',
+          role: 'passenger',
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(Array.isArray(res.body.errors)).toBe(true);
+      expect(res.body.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: 'email' }),
+        ])
+      );
+
+      User.findOne.mockRestore();
+      Driver.findOne.mockRestore();
+    });
+
+    it('1c. Driver Registration without availableSeats & without optional RC - Succeeds cleanly', async () => {
+      jest.spyOn(User, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(Driver, 'findOne').mockResolvedValueOnce(null);
+      const userCreateSpy = jest.spyOn(User, 'create').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439021',
+        fullName: 'Ravi Driver',
+        email: 'ravi.driver@example.com',
+        phone: '9876543211',
+        role: 'driver',
+        status: 'pending_verification',
+      });
+      const driverCreateSpy = jest.spyOn(Driver, 'create').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439022',
+        user: '507f1f77bcf86cd799439021',
+        vehicleName: 'Maruti Swift',
+        vehicleNumber: 'KA01AB1234',
+        licenseNumber: 'KA0120220012345',
+        availableSeats: 0,
+        verificationStatus: 'pending',
+      });
+
+      const res = await request(app)
+        .post('/api/auth/register')
+        .field('fullName', 'Ravi Driver')
+        .field('email', 'ravi.driver@example.com')
+        .field('phone', '9876543211')
+        .field('password', 'password123')
+        .field('role', 'driver')
+        .field('vehicleName', 'Maruti Swift')
+        .field('vehicleNumber', 'KA01AB1234')
+        .field('licenseNumber', 'KA0120220012345')
+        .attach('licenseImage', Buffer.from('%PDF-1.4 fake license'), {
+          filename: 'license.pdf',
+          contentType: 'application/pdf',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.role).toBe('driver');
+      expect(driverCreateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          vehicleName: 'Maruti Swift',
+          vehicleNumber: 'KA01AB1234',
+          licenseNumber: 'KA0120220012345',
+          availableSeats: 0,
+          uploadedDocuments: expect.objectContaining({
+            licenseImage: expect.stringContaining('mock_cloud'),
+          }),
+        })
+      );
+      const createdDriverArg = driverCreateSpy.mock.calls[0][0];
+      expect(createdDriverArg.rcDocument).toBeUndefined();
+
+      userCreateSpy.mockRestore();
+      driverCreateSpy.mockRestore();
+      User.findOne.mockRestore();
+      Driver.findOne.mockRestore();
+    });
+
+    it('1d. Driver Registration with optional RC & legacy availableSeats - Succeeds and stays compatible', async () => {
+      jest.spyOn(User, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(Driver, 'findOne').mockResolvedValueOnce(null);
+      const userCreateSpy = jest.spyOn(User, 'create').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439023',
+        fullName: 'Kiran Driver',
+        email: 'kiran.driver@example.com',
+        phone: '9876543212',
+        role: 'driver',
+        status: 'pending_verification',
+      });
+      const driverCreateSpy = jest.spyOn(Driver, 'create').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439024',
+        user: '507f1f77bcf86cd799439023',
+        vehicleName: 'Hyundai Aura',
+        vehicleNumber: 'KA02CD5678',
+        licenseNumber: 'KA0220220099999',
+        availableSeats: 4,
+        verificationStatus: 'pending',
+      });
+
+      const res = await request(app)
+        .post('/api/auth/register')
+        .field('fullName', 'Kiran Driver')
+        .field('email', 'kiran.driver@example.com')
+        .field('phone', '9876543212')
+        .field('password', 'password123')
+        .field('role', 'driver')
+        .field('vehicleName', 'Hyundai Aura')
+        .field('vehicleNumber', 'KA02CD5678')
+        .field('licenseNumber', 'KA0220220099999')
+        .field('availableSeats', '4')
+        .attach('licenseImage', Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+          filename: 'dl.png',
+          contentType: 'image/png',
+        })
+        .attach('rcDocument', Buffer.from([0xff, 0xd8, 0xff]), {
+          filename: 'rc.jpg',
+          contentType: 'image/jpeg',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(driverCreateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          availableSeats: 4,
+          uploadedDocuments: expect.objectContaining({
+            licenseImage: expect.stringContaining('mock_cloud'),
+            rcDocument: expect.stringContaining('mock_cloud'),
+          }),
+        })
+      );
+
+      userCreateSpy.mockRestore();
+      driverCreateSpy.mockRestore();
+      User.findOne.mockRestore();
+      Driver.findOne.mockRestore();
+    });
+
+    it('1e. Driver Registration missing Driving License Upload - Rejects with field error on licenseImage', async () => {
+      jest.spyOn(User, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(Driver, 'findOne').mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post('/api/auth/register')
+        .field('fullName', 'No License Driver')
+        .field('email', 'nolic@example.com')
+        .field('phone', '9876543213')
+        .field('password', 'password123')
+        .field('role', 'driver')
+        .field('vehicleName', 'Tata Tigor')
+        .field('vehicleNumber', 'KA03EF9012')
+        .field('licenseNumber', 'KA0320220055555');
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: 'licenseImage' }),
+        ])
+      );
+
+      User.findOne.mockRestore();
+      Driver.findOne.mockRestore();
+    });
+
+    it('1f. Driver Registration invalid upload type - Rejects with field error on licenseImage', async () => {
+      const res = await request(app)
+        .post('/api/auth/register')
+        .field('fullName', 'Bad File Driver')
+        .field('email', 'badfile@example.com')
+        .field('phone', '9876543214')
+        .field('password', 'password123')
+        .field('role', 'driver')
+        .field('vehicleName', 'Honda Amaze')
+        .field('vehicleNumber', 'KA04GH3456')
+        .field('licenseNumber', 'KA0420220066666')
+        .attach('licenseImage', Buffer.from('not an image'), {
+          filename: 'malware.txt',
+          contentType: 'text/plain',
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: 'licenseImage' }),
+        ])
+      );
+    });
+
+    it('1g. Driver Profile Update without availableSeats - Preserves existing record cleanly', async () => {
+      const driverToken = generateAccessToken('507f1f77bcf86cd799439030', 'driver');
+      const mockDriverProfile = {
+        _id: '507f1f77bcf86cd799439030',
+        id: '507f1f77bcf86cd799439030',
+        fullName: 'Existing Driver',
+        email: 'existing.driver@example.com',
+        phone: '9876543215',
+        role: 'driver',
+        isActive: true,
+        vehicleName: 'Toyota Etios',
+        vehicleNumber: 'KA05IJ7890',
+        licenseNumber: 'KA0520200011111',
+        availableSeats: 0,
+      };
+      mockDriverProfile.save = jest.fn().mockResolvedValue(mockDriverProfile);
+
+      jest.spyOn(Driver, 'findById')
+        .mockReturnValueOnce({
+          select: jest.fn().mockResolvedValueOnce(mockDriverProfile),
+        })
+        .mockResolvedValueOnce(mockDriverProfile);
+
+      try {
+        const res = await request(app)
+          .put('/api/users/me')
+          .set('Authorization', `Bearer ${driverToken}`)
+          .send({
+            fullName: 'Existing Driver Updated',
+            phone: '9876543215',
+            vehicleName: 'Toyota Etios Liva',
+            vehicleNumber: 'KA05IJ7890',
+            licenseNumber: 'KA0520200011111',
+          });
+
+        expect(res.statusCode).toBe(200);
+        expect(res.body.success).toBe(true);
+        expect(mockDriverProfile.vehicleName).toBe('Toyota Etios Liva');
+        expect(mockDriverProfile.availableSeats).toBe(0);
+      } finally {
+        Driver.findById.mockRestore();
+      }
+    });
+
+    it('1h. Verified Driver Create Ride with explicit seat count - Succeeds even when signup availableSeats was 0', async () => {
+      const RideModel = require('../src/models/Ride');
+      const driverToken = generateAccessToken('507f1f77bcf86cd799439040', 'driver');
+      const mockDriverDoc = {
+        _id: '507f1f77bcf86cd799439040',
+        id: '507f1f77bcf86cd799439040',
+        fullName: 'Verified Driver',
+        email: 'verified.driver@example.com',
+        phone: '9876543216',
+        role: 'driver',
+        isActive: true,
+        isVerified: true,
+        verificationStatus: 'verified',
+        availableSeats: 0,
+        vehicleName: 'Maruti Ertiga',
+        vehicleNumber: 'KA01XY4321',
+      };
+
+      jest.spyOn(Driver, 'findById').mockReturnValueOnce({
+        select: jest.fn().mockResolvedValueOnce(mockDriverDoc),
+      });
+      const rideCreateSpy = jest.spyOn(RideModel, 'create').mockResolvedValueOnce({
+        _id: '507f1f77bcf86cd799439042',
+        driver: '507f1f77bcf86cd799439040',
+        pickupLocation: 'Koramangala',
+        dropLocation: 'Whitefield',
+        availableSeats: 3,
+        pricePerSeat: 120,
+        status: 'active',
+      });
+
+      try {
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const res = await request(app)
+          .post('/api/rides')
+          .set('Authorization', `Bearer ${driverToken}`)
+          .send({
+            pickupLocation: 'Koramangala',
+            dropLocation: 'Whitefield',
+            departureDate: tomorrow,
+            departureTime: '09:00 AM',
+            availableSeats: 3,
+            pricePerSeat: 120,
+            vehicleType: 'Sedan',
+          });
+
+        expect(res.statusCode).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(rideCreateSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            availableSeats: 3,
+            pickupLocation: 'Koramangala',
+            dropLocation: 'Whitefield',
+          })
+        );
+      } finally {
+        Driver.findById.mockRestore();
+        rideCreateSpy.mockRestore();
+      }
+    });
+
     it('2. Registration rejects invalid data', async () => {
       const res = await request(app)
         .post('/api/auth/register')

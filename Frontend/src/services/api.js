@@ -23,8 +23,8 @@ const apiRequest = async (url, options = {}) => {
     headers,
   });
 
-  // Global 401 Unauthorized Session Expiration handler
-  if (response.status === 401) {
+  // Global 401 Unauthorized Session Expiration handler (skip auth endpoints so login errors surface)
+  if (response.status === 401 && !url.startsWith('/auth/')) {
     sessionStorage.clear();
     // Redirect to login page
     window.location.href = '/login';
@@ -34,7 +34,12 @@ const apiRequest = async (url, options = {}) => {
   const data = await response.json();
 
   if (!response.ok || !data.success) {
-    throw new Error(data.message || 'API request failed');
+    const error = new Error(data.message || 'API request failed');
+    error.status = response.status;
+    if (Array.isArray(data.errors)) {
+      error.errors = data.errors;
+    }
+    throw error;
   }
 
   return data;

@@ -30,6 +30,16 @@ const errorHandler = (err, req, res, next) => {
     error = new AppError(message, 400);
   }
 
+  // Multer File Upload Errors
+  if (err.name === 'MulterError') {
+    const field = err.field || 'file';
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? 'File size exceeds the 5 MB limit.'
+        : err.message || 'File upload failed.';
+    error = new AppError(message, 400, [{ field, message }]);
+  }
+
   // Mongoose Validation Error
   if (err.name === 'ValidationError') {
     const message = Object.values(err.errors).map((val) => val.message).join(', ');

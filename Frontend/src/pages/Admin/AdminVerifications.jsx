@@ -83,7 +83,9 @@ function AdminVerifications() {
     const docs = driver.uploadedDocuments || {};
     let docObj = docs[docName];
     if (!docObj && (docName === 'licenseImage' || docName === 'licenseDocument')) {
-      docObj = docs.licenseDocument || docs.licenseImage;
+      docObj = docs.licenseDocument || docs.licenseImage || driver.licenseDocument;
+    } else if (!docObj && docName === 'rcDocument') {
+      docObj = driver.rcDocument;
     }
 
     if (docObj) {

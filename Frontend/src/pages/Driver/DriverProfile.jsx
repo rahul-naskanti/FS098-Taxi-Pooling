@@ -93,25 +93,31 @@ function DriverProfile() {
     if (profile.sosContact && !validatePhone(profile.sosContact)) {
       tempErrors.sosContact = 'Please enter a valid SOS contact number';
     }
-    const seats = parseInt(profile.availableSeats, 10);
-    if (isNaN(seats) || seats < 1 || seats > 8) {
-      tempErrors.seats = 'Seats must be between 1 and 8';
+    const rawSeats = String(profile.availableSeats ?? '').trim();
+    if (rawSeats !== '' && rawSeats !== '0') {
+      const seats = parseInt(rawSeats, 10);
+      if (isNaN(seats) || seats < 1 || seats > 8) {
+        tempErrors.seats = 'Seats must be between 1 and 8';
+      }
     }
 
     setFormErrors(tempErrors);
     if (Object.keys(tempErrors).length > 0) return;
 
     try {
-      const data = await userService.updateProfile({
+      const payload = {
         fullName: profile.name,
         phone: profile.phone,
         company: profile.company,
         vehicleName: profile.vehicleName,
         vehicleNumber: profile.vehicleNumber,
         licenseNumber: profile.licenseNumber,
-        availableSeats: Number(profile.availableSeats) || 0,
         sosContact: profile.sosContact,
-      });
+      };
+      if (rawSeats !== '' && rawSeats !== '0') {
+        payload.availableSeats = Number(rawSeats);
+      }
+      const data = await userService.updateProfile(payload);
       if (data.success) {
         if (outletContext.setUser && data.user) {
           outletContext.setUser(data.user);
@@ -235,13 +241,14 @@ function DriverProfile() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dp-seats">Passenger Capacity (1–8)</Label>
+                <Label htmlFor="dp-seats">Default Seat Capacity (Optional, 1–8)</Label>
                 <Input
                   id="dp-seats"
                   type="number"
-                  min={1}
+                  min={0}
                   max={8}
-                  value={profile.availableSeats}
+                  placeholder="Set per ride when publishing"
+                  value={profile.availableSeats === 0 || profile.availableSeats === '0' ? '' : profile.availableSeats}
                   onChange={(e) => {
                     setProfile({ ...profile, availableSeats: e.target.value });
                     if (formErrors.seats) setFormErrors({ ...formErrors, seats: '' });
