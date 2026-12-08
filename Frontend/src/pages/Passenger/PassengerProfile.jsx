@@ -1,18 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Plus, Trash2, MapPin, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Bookmark, MapPin, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { userService } from '@/services/userService';
+import { rideService } from '@/services/rideService';
 import { validatePhone } from '@/utils/auth';
 
 function PassengerProfile() {
   const outletContext = useOutletContext() || {};
   const [isLoading, setIsLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
 
   const [profile, setProfile] = useState({
     name: '',
@@ -22,45 +25,57 @@ function PassengerProfile() {
     sosContact: '',
   });
 
-  const [preferences, setPreferences] = useState({
-    rideType: 'ac',
-    ambience: 'quiet',
-    detourLimit: '10',
-    genderMatch: 'any',
-  });
-
-  const [savedRoutes, setSavedRoutes] = useState([
-    { id: 1, name: 'Office Commute', pickup: 'Ameerpet', dropoff: 'Hitech City', matches: 4 },
-    { id: 2, name: 'Weekend Route', pickup: 'Secunderabad', dropoff: 'Gachibowli', matches: 2 },
-    { id: 3, name: 'College Path', pickup: 'Kukatpally', dropoff: 'Madhapur', matches: 3 },
-  ]);
-
-  const [newRouteName, setNewRouteName] = useState('');
-  const [newRoutePickup, setNewRoutePickup] = useState('');
-  const [newRouteDropoff, setNewRouteDropoff] = useState('');
-  const [showAddRouteForm, setShowAddRouteForm] = useState(false);
+  const [savedRides, setSavedRides] = useState([]);
+  const [loadingSavedRides, setLoadingSavedRides] = useState(true);
+  const [savedRidesError, setSavedRidesError] = useState('');
   const [formErrors, setFormErrors] = useState({});
 
-  useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const data = await userService.getCurrentUser();
-        if (data.success && data.user) {
-          setProfile({
-            name: data.user.fullName || '',
-            email: data.user.email || '',
-            phone: data.user.phone || '',
-            company: data.user.company || '',
-            sosContact: data.user.sosContact || '',
-          });
-        }
-      } catch (err) {
-        console.error('Error fetching passenger profile:', err);
-      } finally {
-        setIsLoading(false);
+  const loadSavedRides = async () => {
+    setLoadingSavedRides(true);
+    setSavedRidesError('');
+    try {
+      const res = await rideService.getSavedRides();
+      if (res.success && Array.isArray(res.savedRides)) {
+        setSavedRides(res.savedRides);
+      } else {
+        setSavedRidesError(res.message || 'Could not load saved routes.');
       }
+    } catch (err) {
+      setSavedRidesError(err.message || 'Could not load saved routes.');
+    } finally {
+      setLoadingSavedRides(false);
+    }
+  };
+
+  useEffect(() => {
+    const fetchProfileAndRoutes = async () => {
+      setIsLoading(true);
+      setProfileError('');
+      const [userResult] = await Promise.allSettled([
+        userService.getCurrentUser(),
+        loadSavedRides(),
+      ]);
+
+      if (userResult.status === 'fulfilled' && userResult.value?.success && userResult.value.user) {
+        const u = userResult.value.user;
+        setProfile({
+          name: u.fullName || '',
+          email: u.email || '',
+          phone: u.phone || '',
+          company: u.company || '',
+          sosContact: u.sosContact || '',
+        });
+      } else {
+        const errMsg =
+          userResult.status === 'rejected'
+            ? userResult.reason?.message
+            : userResult.value?.message;
+        setProfileError(errMsg || 'Failed to load profile.');
+      }
+      setIsLoading(false);
     };
-    fetchProfile();
+
+    fetchProfileAndRoutes();
   }, []);
 
   const handleSaveProfile = async (e) => {
@@ -81,10 +96,10 @@ function PassengerProfile() {
 
     try {
       const data = await userService.updateProfile({
-        fullName: profile.name,
-        phone: profile.phone,
-        company: profile.company,
-        sosContact: profile.sosContact,
+        fullName: profile.name.trim(),
+        phone: profile.phone.trim(),
+        company: profile.company.trim(),
+        sosContact: profile.sosContact.trim(),
       });
       if (data.success) {
         if (outletContext.setUser && data.user) {
@@ -97,35 +112,16 @@ function PassengerProfile() {
     }
   };
 
-  const handleSavePreferences = (e) => {
-    e.preventDefault();
-    toast.success('Ride preferences saved.');
-  };
-
-  const handleDeleteRoute = (routeId) => {
-    setSavedRoutes((prev) => prev.filter((r) => r.id !== routeId));
-    toast.info('Saved route deleted.');
-  };
-
-  const handleAddRoute = (e) => {
-    e.preventDefault();
-    if (!newRouteName.trim() || !newRoutePickup.trim() || !newRouteDropoff.trim()) {
-      toast.error('Please fill out all fields to add a route.');
-      return;
+  const handleUnsaveRoute = async (rideId) => {
+    try {
+      const res = await rideService.saveRide(rideId);
+      if (res.success) {
+        setSavedRides((prev) => prev.filter((r) => r._id !== rideId));
+        toast.info('Removed from saved routes.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to remove saved route');
     }
-    const newRoute = {
-      id: Date.now(),
-      name: newRouteName.trim(),
-      pickup: newRoutePickup.trim(),
-      dropoff: newRouteDropoff.trim(),
-      matches: Math.floor(Math.random() * 4) + 1,
-    };
-    setSavedRoutes((prev) => [...prev, newRoute]);
-    setNewRouteName('');
-    setNewRoutePickup('');
-    setNewRouteDropoff('');
-    setShowAddRouteForm(false);
-    toast.success('New saved route added.');
   };
 
   if (isLoading) {
@@ -139,9 +135,16 @@ function PassengerProfile() {
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="space-y-6 lg:col-span-8">
+        {profileError && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{profileError}</AlertDescription>
+          </Alert>
+        )}
+
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Personal & Company Details</CardTitle>
+            <CardTitle className="text-base">Personal &amp; Company Details</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSaveProfile} className="space-y-4">
@@ -159,13 +162,8 @@ function PassengerProfile() {
                   {formErrors.name && <p className="text-xs text-destructive">{formErrors.name}</p>}
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="pp-email">Verified Email</Label>
-                  <Input
-                    id="pp-email"
-                    type="email"
-                    value={profile.email}
-                    onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                  />
+                  <Label htmlFor="pp-email">Email</Label>
+                  <Input id="pp-email" type="email" value={profile.email} disabled />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="pp-phone">Phone</Label>
@@ -192,111 +190,6 @@ function PassengerProfile() {
                 </div>
               </div>
               <Button type="submit">Save Profile Changes</Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Commuter Ride Preferences</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSavePreferences} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Cab Air Conditioning</Label>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'ac', label: 'AC Only' },
-                      { id: 'non-ac', label: 'Non-AC' },
-                      { id: 'no-preference', label: 'Any' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, rideType: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.rideType === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Ride Atmosphere</Label>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'quiet', label: 'Quiet' },
-                      { id: 'chatty', label: 'Friendly' },
-                      { id: 'music', label: 'Music' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, ambience: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.ambience === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Maximum Route Detour</Label>
-                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {['5', '10', '15', '20'].map((mins) => (
-                      <button
-                        key={mins}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, detourLimit: mins })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.detourLimit === mins
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {mins}m
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Co-Commuter Filter</Label>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'any', label: 'All Matches' },
-                      { id: 'same-gender', label: 'Same Gender' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, genderMatch: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.genderMatch === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <Button type="submit" variant="outline">
-                Save Preferences
-              </Button>
             </form>
           </CardContent>
         </Card>
@@ -348,79 +241,71 @@ function PassengerProfile() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">Saved Route Shortcuts</CardTitle>
-            {!showAddRouteForm && (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => setShowAddRouteForm(true)}
-                aria-label="Add saved route"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-            )}
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">Saved Routes</CardTitle>
+            <Link
+              to="/passenger/routes"
+              className="text-xs font-medium text-teal hover:underline"
+            >
+              Open in Find Rides
+            </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {showAddRouteForm && (
-              <form onSubmit={handleAddRoute} className="space-y-2 rounded-lg border bg-muted/40 p-3">
-                <Input
-                  value={newRouteName}
-                  onChange={(e) => setNewRouteName(e.target.value)}
-                  placeholder="Shortcut name (e.g. Office)"
-                />
-                <Input
-                  value={newRoutePickup}
-                  onChange={(e) => setNewRoutePickup(e.target.value)}
-                  placeholder="Pickup location"
-                />
-                <Input
-                  value={newRouteDropoff}
-                  onChange={(e) => setNewRouteDropoff(e.target.value)}
-                  placeholder="Drop-off location"
-                />
-                <div className="flex gap-2">
-                  <Button type="submit" size="sm" className="flex-1">
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAddRouteForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {savedRoutes.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              >
-                <Link to="/passenger/find-rides" className="min-w-0 flex-1 hover:underline">
-                  <p className="font-medium">{r.name}</p>
-                  <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                    <MapPin className="h-3 w-3 shrink-0 text-teal" />
-                    {r.pickup} → {r.dropoff}
-                  </p>
-                </Link>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDeleteRoute(r.id)}
-                  aria-label="Delete route"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
+            {loadingSavedRides && savedRides.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Loading saved routes...</p>
+            ) : savedRidesError ? (
+              <div className="space-y-2">
+                <p className="text-xs text-destructive">{savedRidesError}</p>
+                <Button type="button" size="sm" variant="outline" onClick={loadSavedRides}>
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                  Retry
                 </Button>
               </div>
-            ))}
+            ) : savedRides.length === 0 ? (
+              <div className="space-y-3 rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                <p>No saved routes yet. Bookmark rides in Find Rides to keep quick shortcuts here.</p>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/passenger/routes">
+                    <Bookmark className="mr-1.5 h-3.5 w-3.5" />
+                    Browse in Find Rides
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              savedRides.map((r) => {
+                const searchHref = `/passenger/find-rides?pickup=${encodeURIComponent(
+                  r.pickupLocation || ''
+                )}&drop=${encodeURIComponent(r.dropLocation || '')}`;
+                return (
+                  <div
+                    key={r._id}
+                    className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                  >
+                    <Link to={searchHref} className="min-w-0 flex-1 hover:underline">
+                      <p className="flex items-center gap-1.5 font-medium">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-teal" />
+                        <span className="truncate">
+                          {r.pickupLocation} → {r.dropLocation}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Prefill in Find Rides
+                      </p>
+                    </Link>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => handleUnsaveRoute(r._id)}
+                      aria-label={`Remove saved route ${r.pickupLocation} to ${r.dropLocation}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                );
+              })
+            )}
           </CardContent>
         </Card>
       </div>

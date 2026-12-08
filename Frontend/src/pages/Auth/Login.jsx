@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -13,6 +13,9 @@ import { validateEmail } from '@/utils/auth';
 
 function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rawRedirect = searchParams.get('redirect') || '';
+  const safePassengerRedirect = rawRedirect.startsWith('/passenger') ? rawRedirect : '';
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -77,7 +80,7 @@ function Login() {
       if (data.role === 'driver') {
         navigate('/driver');
       } else if (data.role === 'passenger') {
-        navigate('/passenger');
+        navigate(safePassengerRedirect || '/passenger');
       } else if (data.role === 'admin') {
         navigate('/admin');
       }
@@ -97,7 +100,11 @@ function Login() {
       <Card className="w-full max-w-md shadow-md">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Welcome back</CardTitle>
-          <CardDescription>Log in to manage your pool and search matches</CardDescription>
+          <CardDescription>
+            {safePassengerRedirect
+              ? 'Sign in with your passenger account to continue searching rides'
+              : 'Log in to manage your pool and search matches'}
+          </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-5">

@@ -64,26 +64,29 @@ function CostCalculatorSection() {
           </div>
 
           <div className="space-y-4 rounded-2xl border bg-accent/50 p-6 text-center">
-            <p className="text-sm font-medium text-muted-foreground">Estimated Monthly Savings</p>
+            <p className="text-sm font-medium text-muted-foreground">
+              Estimated Monthly Savings (Calculator Estimate)
+            </p>
             <p className="text-5xl font-bold text-foreground">
               ₹{monthlySaving.toLocaleString('en-IN')}
             </p>
             <div className="grid grid-cols-2 gap-3 border-t pt-4 text-sm">
               <div className="flex flex-col items-center">
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Wallet className="h-3.5 w-3.5 text-primary" /> Yearly Saved
+                  <Wallet className="h-3.5 w-3.5 text-primary" /> Est. Yearly Savings
                 </span>
                 <span className="font-semibold">₹{yearlySaving.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex flex-col items-center">
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Leaf className="h-3.5 w-3.5 text-teal" /> CO₂ Offset
+                  <Leaf className="h-3.5 w-3.5 text-teal" /> Est. CO₂ Offset
                 </span>
                 <span className="font-semibold">{monthlyCo2} kg / mo</span>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Based on 22 commuting days per month across shared pools.
+              Illustrative estimates based on your inputs ({km * 2} km/day, 22 commuting days/month,
+              estimated ₹{POOL_RATE}/km pool rate vs ₹{RATES[mode]}/km solo rate).
             </p>
             <Button asChild className="mt-1">
               <Link to="/signup">Start Saving Now</Link>

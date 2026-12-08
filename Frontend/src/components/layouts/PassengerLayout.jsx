@@ -15,9 +15,13 @@ function PassengerLayout() {
       const token = sessionStorage.getItem('token');
       const role = sessionStorage.getItem('role');
 
+      const loginTarget = location.pathname.startsWith('/passenger')
+        ? `/login?redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`
+        : '/login';
+
       if (!token || isTokenExpired(token)) {
         sessionStorage.clear();
-        navigate('/login', { replace: true });
+        navigate(loginTarget, { replace: true });
         return;
       }
 
@@ -40,7 +44,7 @@ function PassengerLayout() {
       } catch (err) {
         console.error('Session validation failed:', err);
         sessionStorage.clear();
-        navigate('/login', { replace: true });
+        navigate(loginTarget, { replace: true });
       } finally {
         setIsLoadingUser(false);
       }

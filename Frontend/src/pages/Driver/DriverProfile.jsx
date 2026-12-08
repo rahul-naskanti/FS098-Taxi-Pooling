@@ -5,10 +5,8 @@ import {
   CheckCircle2,
   Clock,
   FileText,
-  Plus,
   ShieldCheck,
   Star,
-  Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -59,14 +57,6 @@ function DriverProfile() {
   const rcInputRef = useRef(null);
   const idProofInputRef = useRef(null);
 
-  const [preferredRoutes, setPreferredRoutes] = useState([
-    { id: 1, pickup: 'Ameerpet', dropoff: 'Hitech City' },
-    { id: 2, pickup: 'Madhapur', dropoff: 'Ameerpet' },
-  ]);
-
-  const [newRoutePickup, setNewRoutePickup] = useState('');
-  const [newRouteDropoff, setNewRouteDropoff] = useState('');
-  const [showAddRouteForm, setShowAddRouteForm] = useState(false);
   const [formErrors, setFormErrors] = useState({});
 
   const loadProfileAndDocs = async () => {
@@ -226,27 +216,6 @@ function DriverProfile() {
     }
   };
 
-  const handleDeleteRoute = (routeId) => {
-    setPreferredRoutes((prev) => prev.filter((r) => r.id !== routeId));
-    toast.info('Preferred route removed.');
-  };
-
-  const handleAddRoute = (e) => {
-    e.preventDefault();
-    if (!newRoutePickup.trim() || !newRouteDropoff.trim()) {
-      toast.error('Please fill out both source and destination.');
-      return;
-    }
-    setPreferredRoutes((prev) => [
-      ...prev,
-      { id: Date.now(), pickup: newRoutePickup.trim(), dropoff: newRouteDropoff.trim() },
-    ]);
-    setNewRoutePickup('');
-    setNewRouteDropoff('');
-    setShowAddRouteForm(false);
-    toast.success('Preferred route added.');
-  };
-
   if (isLoading) {
     return (
       <div className="flex min-h-[300px] items-center justify-center">
@@ -269,15 +238,7 @@ function DriverProfile() {
               </p>
             </AlertDescription>
           </Alert>
-        ) : profile.verificationStatus === 'pending' ? (
-          <Alert>
-            <Clock className="h-4 w-4" />
-            <AlertDescription>
-              Your driver documents are currently <strong>pending verification</strong> by an
-              administrator. You can publish rides once verified.
-            </AlertDescription>
-          </Alert>
-        ) : (
+        ) : profile.isVerified && profile.verificationStatus === 'verified' ? (
           <Alert className="border-emerald-500/40 bg-emerald-500/10">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             <AlertDescription>
@@ -285,6 +246,14 @@ function DriverProfile() {
               {profile.verifiedAt
                 ? ` (approved on ${new Date(profile.verifiedAt).toLocaleDateString()})`
                 : ''}.
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <Alert>
+            <Clock className="h-4 w-4" />
+            <AlertDescription>
+              Your driver documents are currently <strong>pending verification</strong> by an
+              administrator. You can publish rides once verified.
             </AlertDescription>
           </Alert>
         )}
@@ -518,7 +487,7 @@ function DriverProfile() {
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             {reviews.length === 0 ? (
-              <p>No passenger reviews yet (unrated).</p>
+              <p>Unrated — no passenger reviews yet.</p>
             ) : (
               reviews.map((rev) => (
                 <div key={rev._id} className="rounded-lg border p-3 text-foreground">
@@ -545,91 +514,26 @@ function DriverProfile() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-teal" />
-              <Badge
-                variant={
-                  profile.verificationStatus === 'verified'
-                    ? 'secondary'
-                    : profile.verificationStatus === 'rejected'
-                      ? 'destructive'
-                      : 'default'
-                }
-                className="capitalize"
-              >
-                {profile.verificationStatus}
-              </Badge>
+              {profile.isVerified && profile.verificationStatus === 'verified' ? (
+                <>
+                  <ShieldCheck className="h-4 w-4 text-teal" />
+                  <Badge variant="secondary">Verified</Badge>
+                </>
+              ) : profile.verificationStatus === 'rejected' ? (
+                <>
+                  <AlertCircle className="h-4 w-4 text-destructive" />
+                  <Badge variant="destructive">Rejected</Badge>
+                </>
+              ) : (
+                <>
+                  <Clock className="h-4 w-4 text-muted-foreground" />
+                  <Badge variant="outline">Pending Verification</Badge>
+                </>
+              )}
             </div>
             <p className="font-semibold">{profile.name || 'Driver'}</p>
             <p className="text-muted-foreground">{profile.email}</p>
             <p className="text-muted-foreground">{profile.phone}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">Preferred Routes</CardTitle>
-            {!showAddRouteForm && (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => setShowAddRouteForm(true)}
-                aria-label="Add preferred route"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-2.5 text-sm">
-            {showAddRouteForm && (
-              <form onSubmit={handleAddRoute} className="space-y-2 rounded-lg border bg-muted/40 p-3">
-                <Input
-                  value={newRoutePickup}
-                  onChange={(e) => setNewRoutePickup(e.target.value)}
-                  placeholder="Source pickup"
-                />
-                <Input
-                  value={newRouteDropoff}
-                  onChange={(e) => setNewRouteDropoff(e.target.value)}
-                  placeholder="Destination drop-off"
-                />
-                <div className="flex gap-2">
-                  <Button type="submit" size="sm" className="flex-1">
-                    Add
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAddRouteForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {preferredRoutes.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2"
-              >
-                <span>
-                  {r.pickup} → {r.dropoff}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDeleteRoute(r.id)}
-                  aria-label="Delete route"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
           </CardContent>
         </Card>
       </div>
