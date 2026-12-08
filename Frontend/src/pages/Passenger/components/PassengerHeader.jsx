@@ -7,7 +7,7 @@ function PassengerHeader({
   setProfileDropdownOpen,
   handleSettingsNavigation,
   setIsMobileSidebarOpen,
-  userName = "John Doe",
+  userName = "Passenger",
   userCompany = "Google Inc."
 }) {
   return (

@@ -5,7 +5,6 @@ import CostCalculatorSection from './components/CostCalculatorSection.jsx';
 import ServicesSection from './components/ServicesSection.jsx';
 import SafetyFeaturesSection from './components/SafetyFeaturesSection.jsx';
 import AboutSection from './components/AboutSection.jsx';
-import TestimonialsSection from './components/TestimonialsSection.jsx';
 import FAQsSection from './components/FAQsSection.jsx';
 import CallToActionSection from './components/CallToActionSection.jsx';
 import Footer from '@/components/common/Footer/Footer.jsx';
@@ -20,7 +19,6 @@ function HomePage() {
         <ServicesSection />
         <SafetyFeaturesSection />
         <AboutSection />
-        <TestimonialsSection />
         <FAQsSection />
         <CallToActionSection />
       </main>

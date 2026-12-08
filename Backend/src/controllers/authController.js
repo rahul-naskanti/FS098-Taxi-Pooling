@@ -179,7 +179,7 @@ const loginUser = async (req, res) => {
     if (isMatch) {
       return sendAuthResponse(res, 200, passengerOrAdmin, passengerOrAdmin.role);
     } else {
-      throw new AppError('Invalid email or password coordinates', 401);
+      throw new AppError('Invalid email or password', 401);
     }
   }
 
@@ -190,11 +190,11 @@ const loginUser = async (req, res) => {
     if (isMatch) {
       return sendAuthResponse(res, 200, driver, 'driver');
     } else {
-      throw new AppError('Invalid email or password coordinates', 401);
+      throw new AppError('Invalid email or password', 401);
     }
   }
 
-  throw new AppError('Invalid email or password coordinates', 401);
+  throw new AppError('Invalid email or password', 401);
 };
 
 // @desc    Refresh session tokens (Token Rotation)

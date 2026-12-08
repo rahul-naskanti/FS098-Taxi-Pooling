@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Mail, Lock, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -13,6 +13,7 @@ import { validateEmail } from '@/utils/auth';
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -77,7 +78,8 @@ function Login() {
       if (data.role === 'driver') {
         navigate('/driver');
       } else if (data.role === 'passenger') {
-        navigate('/passenger');
+        const returnTo = location.state?.returnTo;
+        navigate(typeof returnTo === 'string' && returnTo.startsWith('/passenger/') ? returnTo : '/passenger');
       } else if (data.role === 'admin') {
         navigate('/admin');
       }

@@ -662,7 +662,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
               const fare = ride.pricePerSeat ?? ride.farePerSeat ?? 0;
               const seatsLeft = Number(ride.availableSeats ?? ride.remainingSeats ?? 0);
               const isSaved = savedRideIds.includes(rideId);
-              const driverName = ride.driver ? ride.driver.fullName : 'Verified Driver';
+              const driverName = ride.driver ? ride.driver.fullName : 'Driver';
               const avgRating = ride.driver?.averageRating ?? ride.driverRating;
               const reviewCount = ride.driver?.reviewCount || 0;
 
@@ -765,7 +765,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
               {selectedRide?.pickupLocation} → {selectedRide?.dropLocation}
             </DialogTitle>
             <DialogDescription>
-              {selectedRide?.driver?.fullName || 'Verified Driver'} ·{' '}
+              {selectedRide?.driver?.fullName || 'Driver'} ·{' '}
               {selectedRide?.driver?.vehicleName || selectedRide?.vehicleType}{' '}
               {selectedRide?.driver?.vehicleNumber ? `(${selectedRide.driver.vehicleNumber})` : ''}
             </DialogDescription>

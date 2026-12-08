@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Plus, Trash2, MapPin, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -22,23 +22,6 @@ function PassengerProfile() {
     sosContact: '',
   });
 
-  const [preferences, setPreferences] = useState({
-    rideType: 'ac',
-    ambience: 'quiet',
-    detourLimit: '10',
-    genderMatch: 'any',
-  });
-
-  const [savedRoutes, setSavedRoutes] = useState([
-    { id: 1, name: 'Office Commute', pickup: 'Ameerpet', dropoff: 'Hitech City', matches: 4 },
-    { id: 2, name: 'Weekend Route', pickup: 'Secunderabad', dropoff: 'Gachibowli', matches: 2 },
-    { id: 3, name: 'College Path', pickup: 'Kukatpally', dropoff: 'Madhapur', matches: 3 },
-  ]);
-
-  const [newRouteName, setNewRouteName] = useState('');
-  const [newRoutePickup, setNewRoutePickup] = useState('');
-  const [newRouteDropoff, setNewRouteDropoff] = useState('');
-  const [showAddRouteForm, setShowAddRouteForm] = useState(false);
   const [formErrors, setFormErrors] = useState({});
 
   useEffect(() => {
@@ -95,37 +78,6 @@ function PassengerProfile() {
     } catch (err) {
       toast.error(err.message || 'Failed to update profile');
     }
-  };
-
-  const handleSavePreferences = (e) => {
-    e.preventDefault();
-    toast.success('Ride preferences saved.');
-  };
-
-  const handleDeleteRoute = (routeId) => {
-    setSavedRoutes((prev) => prev.filter((r) => r.id !== routeId));
-    toast.info('Saved route deleted.');
-  };
-
-  const handleAddRoute = (e) => {
-    e.preventDefault();
-    if (!newRouteName.trim() || !newRoutePickup.trim() || !newRouteDropoff.trim()) {
-      toast.error('Please fill out all fields to add a route.');
-      return;
-    }
-    const newRoute = {
-      id: Date.now(),
-      name: newRouteName.trim(),
-      pickup: newRoutePickup.trim(),
-      dropoff: newRouteDropoff.trim(),
-      matches: Math.floor(Math.random() * 4) + 1,
-    };
-    setSavedRoutes((prev) => [...prev, newRoute]);
-    setNewRouteName('');
-    setNewRoutePickup('');
-    setNewRouteDropoff('');
-    setShowAddRouteForm(false);
-    toast.success('New saved route added.');
   };
 
   if (isLoading) {
@@ -196,110 +148,6 @@ function PassengerProfile() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Commuter Ride Preferences</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSavePreferences} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Cab Air Conditioning</Label>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'ac', label: 'AC Only' },
-                      { id: 'non-ac', label: 'Non-AC' },
-                      { id: 'no-preference', label: 'Any' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, rideType: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.rideType === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Ride Atmosphere</Label>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'quiet', label: 'Quiet' },
-                      { id: 'chatty', label: 'Friendly' },
-                      { id: 'music', label: 'Music' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, ambience: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.ambience === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Maximum Route Detour</Label>
-                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {['5', '10', '15', '20'].map((mins) => (
-                      <button
-                        key={mins}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, detourLimit: mins })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.detourLimit === mins
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {mins}m
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label>Co-Commuter Filter</Label>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-                    {[
-                      { id: 'any', label: 'All Matches' },
-                      { id: 'same-gender', label: 'Same Gender' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setPreferences({ ...preferences, genderMatch: opt.id })}
-                        className={`cursor-pointer rounded-md py-1.5 transition-colors ${
-                          preferences.genderMatch === opt.id
-                            ? 'bg-card text-foreground shadow-xs'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <Button type="submit" variant="outline">
-                Save Preferences
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
 
         <Card>
           <CardHeader>
@@ -348,79 +196,13 @@ function PassengerProfile() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">Saved Route Shortcuts</CardTitle>
-            {!showAddRouteForm && (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => setShowAddRouteForm(true)}
-                aria-label="Add saved route"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-            )}
+          <CardHeader>
+            <CardTitle className="text-base">Saved Routes</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {showAddRouteForm && (
-              <form onSubmit={handleAddRoute} className="space-y-2 rounded-lg border bg-muted/40 p-3">
-                <Input
-                  value={newRouteName}
-                  onChange={(e) => setNewRouteName(e.target.value)}
-                  placeholder="Shortcut name (e.g. Office)"
-                />
-                <Input
-                  value={newRoutePickup}
-                  onChange={(e) => setNewRoutePickup(e.target.value)}
-                  placeholder="Pickup location"
-                />
-                <Input
-                  value={newRouteDropoff}
-                  onChange={(e) => setNewRouteDropoff(e.target.value)}
-                  placeholder="Drop-off location"
-                />
-                <div className="flex gap-2">
-                  <Button type="submit" size="sm" className="flex-1">
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAddRouteForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {savedRoutes.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-              >
-                <Link to="/passenger/find-rides" className="min-w-0 flex-1 hover:underline">
-                  <p className="font-medium">{r.name}</p>
-                  <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                    <MapPin className="h-3 w-3 shrink-0 text-teal" />
-                    {r.pickup} → {r.dropoff}
-                  </p>
-                </Link>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                  onClick={() => handleDeleteRoute(r.id)}
-                  aria-label="Delete route"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link to="/passenger/routes">View Saved Routes</Link>
+            </Button>
           </CardContent>
         </Card>
       </div>

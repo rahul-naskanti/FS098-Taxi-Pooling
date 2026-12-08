@@ -7,7 +7,7 @@ function DriverHeader({
   setProfileDropdownOpen,
   handleSettingsNavigation,
   setIsMobileSidebarOpen,
-  userName = "Rahul S.",
+  userName = "Driver",
   userCompany = "Google Inc."
 }) {
   return (
