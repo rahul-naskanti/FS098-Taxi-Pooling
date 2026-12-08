@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
+import { useNavigate, useLocation, useOutletContext, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import DriverOverview from './components/DriverOverview.jsx';
 import CreateRide from './components/CreateRide.jsx';
 import ActiveRides from './components/ActiveRides.jsx';
-import RideRequests from './components/RideRequests.jsx';
 import Earnings from './components/Earnings.jsx';
-import RideHistory from './components/RideHistory.jsx';
 
 import { userService } from '@/services/userService';
 import { rideService } from '@/services/rideService';
@@ -16,10 +14,10 @@ import { dashboardService } from '@/services/dashboardService';
 function DriverDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const outletContext = useOutletContext() || {};
 
   const [user, setUser] = useState(outletContext.user || null);
-  const [activeTab, setActiveTabState] = useState('dashboard');
 
   const [stats, setStats] = useState({
     ridesGiven: 0,
@@ -48,6 +46,10 @@ function DriverDashboard() {
 
   const [allRides, setAllRides] = useState([]);
   const [manifestEntries, setManifestEntries] = useState([]);
+  const [isLoadingRides, setIsLoadingRides] = useState(true);
+  const [ridesError, setRidesError] = useState('');
+  const [isLoadingManifest, setIsLoadingManifest] = useState(true);
+  const [manifestError, setManifestError] = useState('');
 
   // Create Ride Form Fields
   const [pickup, setPickup] = useState('');
@@ -63,6 +65,8 @@ function DriverDashboard() {
   const [draftConfirmed, setDraftConfirmed] = useState(true);
 
   const intervalRef = useRef(null);
+  const hasLoadedRidesRef = useRef(false);
+  const hasLoadedManifestRef = useRef(false);
 
   useEffect(() => {
     if (outletContext.user) {
@@ -82,28 +86,26 @@ function DriverDashboard() {
     fetchUserData();
   }, [outletContext.user]);
 
-  useEffect(() => {
-    const path = location.pathname;
-    if (path.includes('/driver/create-ride')) {
-      setActiveTabState('createRide');
-    } else if (path.includes('/driver/active-rides')) {
-      setActiveTabState('activeRides');
-    } else if (path.includes('/driver/requests')) {
-      setActiveTabState('requests');
-    } else if (path.includes('/driver/earnings')) {
-      setActiveTabState('earnings');
-    } else if (path.includes('/driver/history')) {
-      setActiveTabState('history');
-    } else {
-      setActiveTabState('dashboard');
+  const getTabFromPath = (path) => {
+    if (path.includes('/driver/create-ride')) return 'createRide';
+    if (
+      path.includes('/driver/active-rides') ||
+      path.includes('/driver/history') ||
+      path.includes('/driver/requests')
+    ) {
+      return 'myRides';
     }
-  }, [location.pathname]);
+    if (path.includes('/driver/earnings')) return 'earnings';
+    return 'dashboard';
+  };
+
+  const activeTab = getTabFromPath(location.pathname);
 
   const setActiveTab = (tab) => {
-    setActiveTabState(tab);
     const routeMap = {
       dashboard: '/driver/dashboard',
       createRide: '/driver/create-ride',
+      myRides: '/driver/active-rides',
       activeRides: '/driver/active-rides',
       requests: '/driver/requests',
       earnings: '/driver/earnings',
@@ -129,70 +131,97 @@ function DriverDashboard() {
     }
   };
 
-  const fetchRidesAndManifest = async () => {
-    try {
-      const [ridesRes, manifestRes] = await Promise.all([
-        rideService.getDriverRides(),
-        rideService.getDriverManifest(),
-      ]);
-
-      if (ridesRes.success) {
-        const mappedRides = ridesRes.rides.map((ride) => {
-          const confirmedBookings = (ride.manifest || []).filter((b) => b.bookingStatus !== 'cancelled');
-          const bookedSeats =
-            ride.bookedSeats !== undefined
-              ? ride.bookedSeats
-              : confirmedBookings.reduce((s, b) => s + (b.seatsBooked || 1), 0);
-          const estimatedRevenue = confirmedBookings.reduce((s, b) => s + (b.totalFare || 0), 0);
-
-          let statusLabel = 'Active - Matching';
-          if (ride.status === 'in_progress') statusLabel = 'In Progress';
-          else if (ride.status === 'completed') statusLabel = 'Completed';
-          else if (ride.status === 'cancelled') statusLabel = 'Cancelled';
-
-          return {
-            id: ride._id,
-            pickup: ride.pickupLocation,
-            dropoff: ride.dropLocation,
-            date: ride.departureDate,
-            time: ride.departureTime,
-            seats: ride.availableSeats,
-            bookedSeats,
-            vehicle: ride.vehicleType,
-            price: ride.pricePerSeat,
-            passengersCount: bookedSeats,
-            estimatedRevenue,
-            rawStatus: ride.status,
-            status: statusLabel,
-            notes: ride.notes,
-            cancellationReason: ride.cancellationReason || '',
-            manifest: ride.manifest || [],
-          };
-        });
-        setAllRides(mappedRides);
-
-        const derivedActivities = mappedRides.slice(0, 5).map((r) => ({
-          id: r.id,
-          text:
-            r.rawStatus === 'completed'
-              ? `Completed ${r.pickup} → ${r.dropoff} (${r.bookedSeats} seat(s) booked)`
-              : r.rawStatus === 'cancelled'
-                ? `Cancelled ${r.pickup} → ${r.dropoff}`
-                : r.rawStatus === 'in_progress'
-                  ? `Trip in progress: ${r.pickup} → ${r.dropoff}`
-                  : `Published ${r.pickup} → ${r.dropoff} (${r.seats} seats open)`,
-          time: `${r.date} · ${r.time}`,
-          type: r.rawStatus,
-        }));
-        setActivities(derivedActivities);
-      }
-
-      if (manifestRes.success && Array.isArray(manifestRes.manifest)) {
-        setManifestEntries(manifestRes.manifest);
-      }
-    } catch (err) {
-      console.error('Error fetching driver rides or manifest:', err);
+  const fetchRidesAndManifest = async ({ showLoader = false } = {}) => {
+    if (showLoader || !hasLoadedRidesRef.current) {
+      setIsLoadingRides(true);
     }
+    if (showLoader || !hasLoadedManifestRef.current) {
+      setIsLoadingManifest(true);
+    }
+
+    const [ridesResult, manifestResult] = await Promise.allSettled([
+      rideService.getDriverRides(),
+      rideService.getDriverManifest(),
+    ]);
+
+    if (ridesResult.status === 'fulfilled' && ridesResult.value?.success) {
+      setRidesError('');
+      hasLoadedRidesRef.current = true;
+      const mappedRides = ridesResult.value.rides.map((ride) => {
+        const confirmedBookings = (ride.manifest || []).filter((b) => b.bookingStatus !== 'cancelled');
+        const bookedSeats =
+          ride.bookedSeats !== undefined
+            ? ride.bookedSeats
+            : confirmedBookings.reduce((s, b) => s + (b.seatsBooked || 1), 0);
+        const estimatedRevenue = confirmedBookings.reduce((s, b) => s + (b.totalFare || 0), 0);
+        const availableSeats = ride.availableSeats ?? 0;
+
+        let statusLabel = 'Active - Matching';
+        if (ride.status === 'in_progress') statusLabel = 'In Progress';
+        else if (ride.status === 'completed') statusLabel = 'Completed';
+        else if (ride.status === 'cancelled') statusLabel = 'Cancelled';
+
+        return {
+          id: ride._id,
+          pickup: ride.pickupLocation,
+          dropoff: ride.dropLocation,
+          date: ride.departureDate,
+          time: ride.departureTime,
+          seats: availableSeats,
+          totalSeats: bookedSeats + availableSeats,
+          bookedSeats,
+          vehicle: ride.vehicleType,
+          price: ride.pricePerSeat,
+          passengersCount: bookedSeats,
+          estimatedRevenue,
+          rawStatus: ride.status,
+          status: statusLabel,
+          notes: ride.notes,
+          cancellationReason: ride.cancellationReason || '',
+          manifest: ride.manifest || [],
+        };
+      });
+      setAllRides(mappedRides);
+
+      const derivedActivities = mappedRides.slice(0, 5).map((r) => ({
+        id: r.id,
+        text:
+          r.rawStatus === 'completed'
+            ? `Completed ${r.pickup} → ${r.dropoff} (${r.bookedSeats} seat(s) booked)`
+            : r.rawStatus === 'cancelled'
+              ? `Cancelled ${r.pickup} → ${r.dropoff}`
+              : r.rawStatus === 'in_progress'
+                ? `Trip in progress: ${r.pickup} → ${r.dropoff}`
+                : `Published ${r.pickup} → ${r.dropoff} (${r.totalSeats} seats open)`,
+        time: `${r.date} · ${r.time}`,
+        type: r.rawStatus,
+      }));
+      setActivities(derivedActivities);
+    } else {
+      const ridesErrMsg =
+        ridesResult.status === 'rejected'
+          ? ridesResult.reason?.message
+          : ridesResult.value?.message;
+      setRidesError(ridesErrMsg || 'Failed to load your rides. Please try again.');
+    }
+    setIsLoadingRides(false);
+
+    if (
+      manifestResult.status === 'fulfilled' &&
+      manifestResult.value?.success &&
+      Array.isArray(manifestResult.value.manifest)
+    ) {
+      setManifestError('');
+      hasLoadedManifestRef.current = true;
+      setManifestEntries(manifestResult.value.manifest);
+    } else {
+      const manifestErrMsg =
+        manifestResult.status === 'rejected'
+          ? manifestResult.reason?.message
+          : manifestResult.value?.message;
+      setManifestError(manifestErrMsg || 'Failed to load booked passengers. Please try again.');
+    }
+    setIsLoadingManifest(false);
   };
 
   const refreshData = async () => {
@@ -223,16 +252,19 @@ function DriverDashboard() {
       dropoff: r.dropoff,
       vehicle: r.vehicle,
       seats: r.seats,
-      totalSeats: (r.bookedSeats || 0) + (r.seats || 0),
+      totalSeats: r.totalSeats || (r.bookedSeats || 0) + (r.seats || 0),
       price: r.price,
       notes: r.notes,
       route: `${r.pickup} → ${r.dropoff}`,
       date: `${r.date} (${r.time})`,
+      time: r.time,
       passengers: r.bookedSeats || 0,
       earned: r.rawStatus === 'completed' ? Math.round((r.estimatedRevenue || 0) * 0.9) : 0,
       grossFare: r.estimatedRevenue || 0,
       status: r.status,
+      rawStatus: r.rawStatus,
       cancellationReason: r.cancellationReason,
+      manifest: r.manifest || [],
     }));
 
   const handleDuplicateRide = (ride) => {
@@ -254,6 +286,10 @@ function DriverDashboard() {
 
   const handleCreateRide = async (e) => {
     e.preventDefault();
+    if (!isVerifiedDriver) {
+      toast.error('Your driver account must be verified before publishing rides.');
+      return;
+    }
     if (!pickup.trim() || !dropoff.trim() || !date || !time) {
       toast.error('Please fill out all required route parameters.');
       return;
@@ -367,6 +403,66 @@ function DriverDashboard() {
     return false;
   };
 
+  const isVerifiedDriver = Boolean(user?.isVerified || user?.verificationStatus === 'verified');
+  const verificationStatus = user?.verificationStatus || (isVerifiedDriver ? 'verified' : 'pending');
+  const rejectionReason = user?.rejectionReason || '';
+
+  const isRequestsMode = location.pathname.includes('/driver/requests');
+  const selectedRideIdParam = searchParams.get('rideId') || searchParams.get('ride') || '';
+  const requestedRide = selectedRideIdParam
+    ? allRides.find((r) => String(r.id) === String(selectedRideIdParam))
+    : null;
+  const tabForRequestedRide = requestedRide
+    ? requestedRide.rawStatus === 'in_progress'
+      ? 'in_progress'
+      : requestedRide.rawStatus === 'completed' || requestedRide.rawStatus === 'cancelled'
+        ? 'history'
+        : 'upcoming'
+    : 'upcoming';
+
+  const rawTabParam = searchParams.get('tab');
+  const myRidesTab = ['upcoming', 'in_progress', 'history'].includes(rawTabParam)
+    ? rawTabParam
+    : location.pathname.includes('/driver/history')
+      ? 'history'
+      : requestedRide
+        ? tabForRequestedRide
+        : 'upcoming';
+
+  const handleMyRidesTabChange = (nextTab) => {
+    if (isRequestsMode) {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', nextTab);
+      setSearchParams(next);
+      return;
+    }
+    navigate(`/driver/active-rides?tab=${nextTab}`);
+  };
+
+  const handleSelectRideId = (nextRideId) => {
+    const matched = allRides.find((r) => String(r.id) === String(nextRideId));
+    const next = new URLSearchParams(searchParams);
+    next.set('rideId', String(nextRideId));
+    next.delete('ride');
+    if (matched) {
+      const matchedTab =
+        matched.rawStatus === 'in_progress'
+          ? 'in_progress'
+          : matched.rawStatus === 'completed' || matched.rawStatus === 'cancelled'
+            ? 'history'
+            : 'upcoming';
+      next.set('tab', matchedTab);
+    }
+    setSearchParams(next);
+  };
+
+  const handleClearSelectedRideId = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('rideId');
+    next.delete('ride');
+    setSearchParams(next);
+  };
+
   const maxEarnings = Math.max(...weeklyEarnings.map((d) => d.amount), 1);
 
   return (
@@ -379,6 +475,9 @@ function DriverDashboard() {
           activities={activities}
           setActiveTab={setActiveTab}
           userName={userName.split(' ')[0]}
+          isVerifiedDriver={isVerifiedDriver}
+          verificationStatus={verificationStatus}
+          rejectionReason={rejectionReason}
         />
       )}
 
@@ -405,22 +504,36 @@ function DriverDashboard() {
           draftConfirmed={draftConfirmed}
           setDraftConfirmed={setDraftConfirmed}
           handleCreateRide={handleCreateRide}
+          isVerifiedDriver={isVerifiedDriver}
+          verificationStatus={verificationStatus}
+          rejectionReason={rejectionReason}
         />
       )}
 
-      {activeTab === 'activeRides' && (
+      {activeTab === 'myRides' && (
         <ActiveRides
-          activeRides={activeRides}
+          allRides={allRides}
+          historyList={historyList}
+          manifestEntries={manifestEntries}
+          activeTab={myRidesTab}
+          onTabChange={handleMyRidesTabChange}
+          isRequestsMode={isRequestsMode}
+          selectedRideId={selectedRideIdParam}
+          onSelectRideId={handleSelectRideId}
+          autoOpenPassengersDialog={!isRequestsMode && Boolean(selectedRideIdParam)}
+          onClearSelectedRideId={handleClearSelectedRideId}
+          isLoadingRides={isLoadingRides}
+          ridesError={ridesError}
+          isLoadingManifest={isLoadingManifest}
+          manifestError={manifestError}
+          onRetry={() => fetchRidesAndManifest({ showLoader: true })}
+          isVerifiedDriver={isVerifiedDriver}
+          verificationStatus={verificationStatus}
+          rejectionReason={rejectionReason}
           handleStartRide={handleStartRide}
           handleCompleteRide={handleCompleteRide}
           handleCancelRide={handleCancelRide}
           handleDuplicateRide={handleDuplicateRide}
-        />
-      )}
-
-      {activeTab === 'requests' && (
-        <RideRequests
-          manifestEntries={manifestEntries}
           handleRemovePassenger={handleRemovePassenger}
         />
       )}
@@ -432,10 +545,6 @@ function DriverDashboard() {
           weeklyEarnings={weeklyEarnings}
           maxEarnings={maxEarnings}
         />
-      )}
-
-      {activeTab === 'history' && (
-        <RideHistory historyList={historyList} handleDuplicateRide={handleDuplicateRide} />
       )}
     </div>
   );

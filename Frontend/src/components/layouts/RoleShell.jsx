@@ -46,12 +46,14 @@ const NAV_BY_ROLE = {
   ],
   driver: [
     { label: 'Dashboard', to: '/driver/dashboard', icon: LayoutDashboard },
-    { label: 'Create Ride', to: '/driver/create-ride', icon: PlusCircle },
-    { label: 'Active Rides', to: '/driver/active-rides', icon: Car, badgeKey: 'activeRides' },
-    { label: 'Passenger Manifest', to: '/driver/requests', icon: Inbox, badgeKey: 'requests' },
+    {
+      label: 'My Rides',
+      to: '/driver/active-rides',
+      icon: Car,
+      badgeKey: 'activeRides',
+      matchPaths: ['/driver/active-rides', '/driver/history', '/driver/requests'],
+    },
     { label: 'Earnings', to: '/driver/earnings', icon: Wallet },
-    { label: 'Ride History', to: '/driver/history', icon: History },
-    { label: 'Profile', to: '/driver/profile', icon: User },
   ],
   admin: [
     { label: 'Dashboard', to: '/admin/dashboard', icon: LayoutDashboard },
@@ -73,12 +75,12 @@ const TITLE_BY_PATH = {
   '/passenger/routes': 'Saved Routes',
   '/passenger/profile': 'Passenger Profile',
   '/driver/dashboard': 'Driver Dashboard',
-  '/driver/create-ride': 'Create Ride Pool',
-  '/driver/active-rides': 'Active Rides',
-  '/driver/requests': 'Passenger Manifest',
+  '/driver/create-ride': 'Publish Ride',
+  '/driver/active-rides': 'My Rides',
+  '/driver/requests': 'My Rides',
   '/driver/earnings': 'Earnings',
-  '/driver/history': 'Ride History',
-  '/driver/profile': 'Driver Profile',
+  '/driver/history': 'My Rides',
+  '/driver/profile': 'Profile & Verification',
   '/admin/dashboard': 'Admin Dashboard',
   '/admin/users': 'Passenger Management',
   '/admin/drivers': 'Driver Management',
@@ -160,7 +162,9 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
   const renderNav = (onSelect) => (
     <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
       {navItems.map((item) => {
-        const active = pathname === item.to;
+        const active =
+          pathname === item.to ||
+          (Array.isArray(item.matchPaths) && item.matchPaths.includes(pathname));
         const badgeCount = item.badgeKey ? badges[item.badgeKey] : 0;
         return (
           <Link
@@ -326,7 +330,9 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link to={`/${role}/profile`}>Profile Settings</Link>
+                  <Link to={`/${role}/profile`}>
+                    {role === 'driver' ? 'Profile & Verification' : 'Profile Settings'}
+                  </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link to="/">Public Home</Link>

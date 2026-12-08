@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle, Car, Inbox, Wallet, Users, Clock } from 'lucide-react';
+import { Plus, PlusCircle, Car, Inbox, Wallet, Users, Clock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,6 +12,9 @@ function DriverOverview({
   activities = [],
   setActiveTab,
   userName = 'Driver',
+  isVerifiedDriver = true,
+  verificationStatus = 'verified',
+  rejectionReason = '',
 }) {
   const confirmedActive = manifestEntries.filter((m) => m.bookingStatus === 'active');
 
@@ -31,11 +34,41 @@ function DriverOverview({
             Publish a pool or view your confirmed passenger manifest.
           </p>
         </div>
-        <Button onClick={() => setActiveTab('createRide')}>
-          <PlusCircle className="mr-2 h-4 w-4" />
-          Create New Ride Pool
+        <Button asChild>
+          <Link to="/driver/create-ride">
+            <Plus className="mr-2 h-4 w-4" />
+            Publish Ride
+          </Link>
         </Button>
       </div>
+
+      {!isVerifiedDriver && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 ${
+            verificationStatus === 'rejected'
+              ? 'border-destructive/40 bg-destructive/10 text-destructive'
+              : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+          }`}
+          role="alert"
+        >
+          <div className="space-y-1 text-sm">
+            <p className="font-semibold">
+              {verificationStatus === 'rejected'
+                ? 'Verification Rejected — Publishing Locked'
+                : 'Account Pending Verification — Publishing Locked'}
+            </p>
+            <p className="opacity-90">
+              {verificationStatus === 'rejected'
+                ? rejectionReason ||
+                  'Your submitted driver documents were rejected. Resubmit updated documents in Profile & Verification before publishing rides.'
+                : 'An administrator must verify your license and vehicle documents before you can publish rides.'}
+            </p>
+          </div>
+          <Button asChild size="sm" variant={verificationStatus === 'rejected' ? 'destructive' : 'outline'}>
+            <Link to="/driver/profile">Profile &amp; Verification</Link>
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {metrics.map((m) => (

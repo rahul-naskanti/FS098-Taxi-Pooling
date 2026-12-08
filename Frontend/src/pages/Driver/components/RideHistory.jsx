@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Flag } from 'lucide-react';
+import { Copy, Flag, Users } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,17 +13,24 @@ import {
 } from '@/components/ui/table';
 import { ReportProblemDialog } from '@/components/common/ReportProblemDialog';
 
-function RideHistory({ historyList = [], handleDuplicateRide }) {
+function RideHistory({
+  historyList = [],
+  handleDuplicateRide,
+  onViewPassengers,
+  embedded = false,
+}) {
   const [reportTarget, setReportTarget] = useState(null);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">Ride History</h2>
-        <p className="text-sm text-muted-foreground">
-          Completed and cancelled ride pools. Duplicate any previous route into a new draft or report an issue.
-        </p>
-      </div>
+      {!embedded && (
+        <div>
+          <h2 className="text-2xl font-bold">Ride History</h2>
+          <p className="text-sm text-muted-foreground">
+            Completed and cancelled ride pools. Duplicate any previous route into a new draft or report an issue.
+          </p>
+        </div>
+      )}
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
@@ -66,6 +73,16 @@ function RideHistory({ historyList = [], handleDuplicateRide }) {
                       </Badge>
                     </TableCell>
                     <TableCell className="space-x-1 text-right">
+                      {onViewPassengers && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => onViewPassengers(item)}
+                        >
+                          <Users className="mr-1 h-3.5 w-3.5" />
+                          Booked Passengers
+                        </Button>
+                      )}
                       {handleDuplicateRide && (
                         <Button
                           size="sm"

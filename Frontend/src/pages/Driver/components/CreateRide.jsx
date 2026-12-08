@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Copy, PlusCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Copy, PlusCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,6 +38,9 @@ function CreateRide({
   draftConfirmed = true,
   setDraftConfirmed,
   handleCreateRide,
+  isVerifiedDriver = true,
+  verificationStatus = 'verified',
+  rejectionReason = '',
 }) {
   const [errors, setErrors] = useState({});
 
@@ -78,6 +81,9 @@ function CreateRide({
   }, [pickup, dropoff, date, time, seats, price]);
 
   const isFormInvalid = () => {
+    if (!isVerifiedDriver) {
+      return true;
+    }
     if (!pickup.trim() || !dropoff.trim() || !date || !time || !seats || !price) {
       return true;
     }
@@ -106,6 +112,45 @@ function CreateRide({
         </p>
       </div>
 
+      {!isVerifiedDriver && (
+        <Alert
+          variant={verificationStatus === 'rejected' ? 'destructive' : 'default'}
+          className={
+            verificationStatus === 'rejected'
+              ? ''
+              : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+          }
+        >
+          {verificationStatus === 'rejected' ? (
+            <AlertCircle className="h-4 w-4" />
+          ) : (
+            <Clock className="h-4 w-4" />
+          )}
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {verificationStatus === 'rejected'
+                  ? 'Driver verification was rejected — you cannot publish rides yet.'
+                  : 'Your driver account is pending verification — you cannot publish rides yet.'}
+              </p>
+              <p className="text-xs opacity-90">
+                {verificationStatus === 'rejected'
+                  ? rejectionReason ||
+                    'Please review and resubmit updated driving license and vehicle documents.'
+                  : 'An administrator needs to approve your submitted documents before your rides can go live.'}
+              </p>
+            </div>
+            <Button
+              asChild
+              size="sm"
+              variant={verificationStatus === 'rejected' ? 'destructive' : 'outline'}
+            >
+              <Link to="/driver/profile">Profile &amp; Verification</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {isDuplicateDraft && (
         <Alert>
           <Copy className="h-4 w-4" />
@@ -122,7 +167,7 @@ function CreateRide({
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span>{formStatus}</span>
             <Button asChild size="sm" variant="outline">
-              <Link to="/driver/active-rides">View Active Rides</Link>
+              <Link to="/driver/active-rides">View in My Rides</Link>
             </Button>
           </AlertDescription>
         </Alert>
