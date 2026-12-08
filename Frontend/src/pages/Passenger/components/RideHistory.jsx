@@ -25,7 +25,13 @@ import {
 import { rideService } from '@/services/rideService';
 import { ReportProblemDialog } from '@/components/common/ReportProblemDialog';
 
-function RideHistory({ historyList = [], onRefresh }) {
+function RideHistory({
+  historyList = [],
+  onRefresh,
+  embedded = false,
+  onViewBooking,
+  onCancelBooking,
+}) {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [reviewTarget, setReviewTarget] = useState(null);
   const [ratingValue, setRatingValue] = useState(5);
@@ -65,12 +71,14 @@ function RideHistory({ historyList = [], onRefresh }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">Ride History</h2>
-        <p className="text-sm text-muted-foreground">
-          Completed and cancelled reservations. Rate completed rides once and report trip issues if needed.
-        </p>
-      </div>
+      {!embedded && (
+        <div>
+          <h2 className="text-2xl font-bold">Ride History</h2>
+          <p className="text-sm text-muted-foreground">
+            Completed and cancelled reservations. Rate completed rides once and report trip issues if needed.
+          </p>
+        </div>
+      )}
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
@@ -121,21 +129,48 @@ function RideHistory({ historyList = [], onRefresh }) {
                     </TableCell>
                     <TableCell>
                       <Badge
-                        variant={item.status === 'Cancelled' ? 'destructive' : 'secondary'}
-                        className="capitalize"
+                        variant={
+                          item.status === 'Cancelled'
+                            ? 'destructive'
+                            : item.status === 'Status pending'
+                              ? 'outline'
+                              : 'secondary'
+                        }
+                        className={
+                          item.status === 'Status pending'
+                            ? 'border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                            : 'capitalize'
+                        }
                       >
                         {item.status}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="space-x-1 text-right">
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setSelectedBooking(item.rawBooking || item)}
+                        onClick={() => {
+                          const bookingTarget = item.rawBooking || item;
+                          if (onViewBooking) {
+                            onViewBooking(bookingTarget);
+                          } else {
+                            setSelectedBooking(bookingTarget);
+                          }
+                        }}
                       >
                         <Eye className="mr-1 h-3.5 w-3.5" />
                         View
                       </Button>
+                      {onCancelBooking && (item.canCancel || item.rawBooking?.canCancel) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => onCancelBooking(item.rawBooking || item)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

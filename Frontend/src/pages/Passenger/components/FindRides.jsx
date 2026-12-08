@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  AlertCircle,
   Bookmark,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  RefreshCw,
   Star,
+  Trash2,
   Users,
   Clock,
   Search,
@@ -16,6 +22,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -52,15 +59,22 @@ const HYDERABAD_HUBS = [
   'Begumpet',
 ];
 
-function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }) {
-  const [searchParams] = useSearchParams();
+function FindRides({
+  onBookingSuccess,
+  initialPickup = '',
+  initialDropoff = '',
+  defaultShowSavedRoutes = false,
+}) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryPickup = searchParams.get('pickup') || initialPickup;
   const queryDrop = searchParams.get('drop') || initialDropoff;
+  const shouldExpandSaved = defaultShowSavedRoutes || searchParams.get('saved') === '1';
 
   const [pickup, setPickup] = useState(queryPickup);
   const [drop, setDrop] = useState(queryDrop);
   const [date, setDate] = useState('');
   const [passengers, setPassengers] = useState(1);
+  const [showSavedRoutes, setShowSavedRoutes] = useState(shouldExpandSaved);
 
   const [pickupSuggestions, setPickupSuggestions] = useState([]);
   const [dropSuggestions, setDropSuggestions] = useState([]);
@@ -69,11 +83,16 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
 
   const pickupRef = useRef(null);
   const dropRef = useRef(null);
+  const skipNextQueryInitRef = useRef(false);
 
   const [rides, setRides] = useState([]);
+  const [savedRides, setSavedRides] = useState([]);
   const [savedRideIds, setSavedRideIds] = useState([]);
   const [recentSearches, setRecentSearches] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [isLoadingSaved, setIsLoadingSaved] = useState(true);
+  const [savedError, setSavedError] = useState('');
   const [isAlertActive, setIsAlertActive] = useState(false);
 
   // Filter states
@@ -108,6 +127,12 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
   }, [queryPickup, queryDrop]);
 
   useEffect(() => {
+    if (defaultShowSavedRoutes || searchParams.get('saved') === '1') {
+      setShowSavedRoutes(true);
+    }
+  }, [defaultShowSavedRoutes, searchParams]);
+
+  useEffect(() => {
     const handleOutsideClick = (e) => {
       if (pickupRef.current && !pickupRef.current.contains(e.target)) {
         setShowPickupList(false);
@@ -120,30 +145,66 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const fetchSavedRoutesList = async () => {
+    setIsLoadingSaved(true);
+    setSavedError('');
+    try {
+      const savedRes = await rideService.getSavedRides();
+      if (savedRes.success && Array.isArray(savedRes.savedRides)) {
+        setSavedRides(savedRes.savedRides);
+        setSavedRideIds(savedRes.savedRides.map((r) => r._id));
+      } else {
+        setSavedError(savedRes.message || 'Could not load saved routes.');
+      }
+    } catch (err) {
+      setSavedError(err.message || 'Could not load saved routes.');
+    } finally {
+      setIsLoadingSaved(false);
+    }
+  };
+
   useEffect(() => {
+    if (skipNextQueryInitRef.current) {
+      skipNextQueryInitRef.current = false;
+      return;
+    }
     const initData = async () => {
       setIsLoading(true);
-      try {
-        const [savedRes, recentRes, searchRes] = await Promise.all([
-          rideService.getSavedRides(),
-          rideService.getRecentSearches(),
-          rideService.searchRides({ pickup: queryPickup, drop: queryDrop, passengers: 1 }),
-        ]);
+      setSearchError('');
+      setIsLoadingSaved(true);
+      setSavedError('');
+      const [savedResult, recentResult, searchResult] = await Promise.allSettled([
+        rideService.getSavedRides(),
+        rideService.getRecentSearches(),
+        rideService.searchRides({ pickup: queryPickup, drop: queryDrop, passengers: 1 }),
+      ]);
 
-        if (savedRes.success) {
-          setSavedRideIds(savedRes.savedRides.map((r) => r._id));
-        }
-        if (recentRes.success) {
-          setRecentSearches(recentRes.recentSearches);
-        }
-        if (searchRes.success) {
-          setRides(searchRes.rides);
-        }
-      } catch (err) {
-        console.error('Failed to initialize search lists:', err);
-      } finally {
-        setIsLoading(false);
+      if (savedResult.status === 'fulfilled' && savedResult.value?.success) {
+        const list = savedResult.value.savedRides || [];
+        setSavedRides(list);
+        setSavedRideIds(list.map((r) => r._id));
+      } else {
+        setSavedError(
+          (savedResult.status === 'rejected' ? savedResult.reason?.message : savedResult.value?.message) ||
+            'Could not load saved routes.'
+        );
       }
+      setIsLoadingSaved(false);
+
+      if (recentResult.status === 'fulfilled' && recentResult.value?.success) {
+        setRecentSearches(recentResult.value.recentSearches || []);
+      }
+
+      if (searchResult.status === 'fulfilled' && searchResult.value?.success) {
+        setRides(searchResult.value.rides || []);
+      } else {
+        setSearchError(
+          (searchResult.status === 'rejected'
+            ? searchResult.reason?.message
+            : searchResult.value?.message) || 'Failed to load matching rides.'
+        );
+      }
+      setIsLoading(false);
     };
     initData();
   }, [queryPickup, queryDrop]);
@@ -183,20 +244,46 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
     if (e) e.preventDefault();
     const params = overrideParams || { pickup, drop, date, passengers };
     setIsLoading(true);
+    setSearchError('');
     try {
       const res = await rideService.searchRides(params);
       if (res.success) {
-        setRides(res.rides);
+        setRides(res.rides || []);
         const recentRes = await rideService.getRecentSearches();
         if (recentRes.success) {
-          setRecentSearches(recentRes.recentSearches);
+          setRecentSearches(recentRes.recentSearches || []);
         }
+      } else {
+        setSearchError(res.message || 'Search request failed.');
       }
     } catch (err) {
+      setSearchError(err.message || 'Search request failed');
       toast.error(err.message || 'Search request failed');
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleApplySavedRoute = (route) => {
+    const nextPickup = route.pickupLocation || route.pickup || '';
+    const nextDrop = route.dropLocation || route.dropoff || '';
+    setPickup(nextPickup);
+    setDrop(nextDrop);
+    if (nextPickup !== queryPickup || nextDrop !== queryDrop) {
+      skipNextQueryInitRef.current = true;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextPickup) next.set('pickup', nextPickup);
+        else next.delete('pickup');
+        if (nextDrop) next.set('drop', nextDrop);
+        else next.delete('drop');
+        return next;
+      },
+      { replace: false }
+    );
+    handleSearch(null, { pickup: nextPickup, drop: nextDrop, date, passengers });
   };
 
   const handleToggleSave = async (rideId) => {
@@ -204,15 +291,20 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
       const res = await rideService.saveRide(rideId);
       if (res.success) {
         if (res.isSaved) {
-          setSavedRideIds((prev) => [...prev, rideId]);
-          toast.success('Ride saved to bookmarks');
+          setSavedRideIds((prev) => (prev.includes(rideId) ? prev : [...prev, rideId]));
+          toast.success('Ride saved to Saved Routes');
         } else {
           setSavedRideIds((prev) => prev.filter((id) => id !== rideId));
-          toast.info('Ride removed from saved list');
+          setSavedRides((prev) => prev.filter((r) => r._id !== rideId));
+          toast.info('Removed from Saved Routes');
+        }
+        await fetchSavedRoutesList();
+        if (onBookingSuccess) {
+          onBookingSuccess();
         }
       }
     } catch (err) {
-      toast.error('Failed to bookmark ride');
+      toast.error('Failed to update saved routes');
     }
   };
 
@@ -472,24 +564,115 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
             </div>
           </form>
 
-          {recentSearches.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Recent:</span>
-              {recentSearches.map((s, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    setPickup(s.pickup);
-                    setDrop(s.dropoff);
-                    setDate(s.date || '');
-                    setPassengers(s.passengers || 1);
-                  }}
-                  className="cursor-pointer rounded-full border bg-muted/50 px-2.5 py-1 transition-colors hover:bg-accent"
-                >
-                  {s.pickup || 'Any'} → {s.dropoff || 'Any'}
-                </button>
-              ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={showSavedRoutes ? 'secondary' : 'outline'}
+                onClick={() => setShowSavedRoutes((prev) => !prev)}
+                aria-expanded={showSavedRoutes}
+              >
+                <Bookmark className="mr-1.5 h-3.5 w-3.5" />
+                Saved Routes ({savedRides.length})
+                {showSavedRoutes ? (
+                  <ChevronUp className="ml-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="ml-1.5 h-3.5 w-3.5" />
+                )}
+              </Button>
+            </div>
+
+            {recentSearches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">Recent:</span>
+                {recentSearches.map((s, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setPickup(s.pickup);
+                      setDrop(s.dropoff);
+                      setDate(s.date || '');
+                      setPassengers(s.passengers || 1);
+                    }}
+                    className="cursor-pointer rounded-full border bg-muted/50 px-2.5 py-1 transition-colors hover:bg-accent"
+                  >
+                    {s.pickup || 'Any'} → {s.dropoff || 'Any'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {showSavedRoutes && (
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">Saved Routes</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Select a route to prefill pickup &amp; drop-off and run a search, or remove old shortcuts.
+                  </p>
+                </div>
+              </div>
+
+              {isLoadingSaved && savedRides.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Loading saved routes...</p>
+              ) : savedError ? (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{savedError}</span>
+                    <Button size="sm" variant="outline" onClick={fetchSavedRoutesList}>
+                      <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                      Retry
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : savedRides.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No saved routes yet. Bookmark any ride pool below to keep shortcuts here.
+                </p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {savedRides.map((route) => (
+                    <div
+                      key={route._id}
+                      className="flex items-start justify-between gap-2 rounded-lg border bg-card p-3"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleApplySavedRoute(route)}
+                        className="min-w-0 flex-1 cursor-pointer space-y-1 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-medium hover:underline">
+                            {route.pickupLocation} → {route.dropLocation}
+                          </span>
+                          <Badge variant={route.status === 'active' ? 'secondary' : 'outline'}>
+                            {route.status === 'active' ? 'Active' : route.status || 'Saved'}
+                          </Badge>
+                        </div>
+                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <MapPin className="h-3 w-3 shrink-0 text-teal" />
+                          <span>Prefill &amp; search</span>
+                        </p>
+                      </button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => handleToggleSave(route._id)}
+                        aria-label={`Remove saved route ${route.pickupLocation} to ${route.dropLocation}`}
+                        title="Remove saved route"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </CardContent>
@@ -622,6 +805,18 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
         </Card>
 
         <div className="space-y-4 lg:col-span-9">
+          {searchError && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{searchError}</span>
+                <Button size="sm" variant="outline" onClick={() => handleSearch()}>
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
           {isLoading ? (
             <div className="space-y-4">
               {[1, 2, 3].map((n) => (

@@ -38,11 +38,19 @@ import { notificationService } from '@/services/notificationService';
 const NAV_BY_ROLE = {
   passenger: [
     { label: 'Dashboard', to: '/passenger/dashboard', icon: LayoutDashboard },
-    { label: 'Find Rides', to: '/passenger/find-rides', icon: Search },
-    { label: 'My Bookings', to: '/passenger/bookings', icon: Ticket, badgeKey: 'bookings' },
-    { label: 'Ride History', to: '/passenger/history', icon: History },
-    { label: 'Saved Routes', to: '/passenger/routes', icon: MapPin },
-    { label: 'Profile', to: '/passenger/profile', icon: User },
+    {
+      label: 'Find Rides',
+      to: '/passenger/find-rides',
+      icon: Search,
+      matchPaths: ['/passenger/find-rides', '/passenger/routes'],
+    },
+    {
+      label: 'My Trips',
+      to: '/passenger/bookings',
+      icon: Ticket,
+      badgeKey: 'bookings',
+      matchPaths: ['/passenger/bookings', '/passenger/history'],
+    },
   ],
   driver: [
     { label: 'Dashboard', to: '/driver/dashboard', icon: LayoutDashboard },
@@ -70,10 +78,10 @@ const NAV_BY_ROLE = {
 const TITLE_BY_PATH = {
   '/passenger/dashboard': 'Passenger Dashboard',
   '/passenger/find-rides': 'Find Rides',
-  '/passenger/bookings': 'My Bookings',
-  '/passenger/history': 'Ride History',
-  '/passenger/routes': 'Saved Routes',
-  '/passenger/profile': 'Passenger Profile',
+  '/passenger/bookings': 'My Trips',
+  '/passenger/history': 'My Trips',
+  '/passenger/routes': 'Find Rides',
+  '/passenger/profile': 'Profile',
   '/driver/dashboard': 'Driver Dashboard',
   '/driver/create-ride': 'Publish Ride',
   '/driver/active-rides': 'My Rides',
@@ -201,16 +209,18 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
           <Logo inverted />
         </div>
         {renderNav()}
-        <div className="border-t border-sidebar-border p-3">
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Sign Out</span>
-          </button>
-        </div>
+        {role !== 'passenger' && (
+          <div className="border-t border-sidebar-border p-3">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Main Column */}
@@ -231,19 +241,21 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
                   <Logo inverted />
                 </div>
                 {renderNav(() => setDrawerOpen(false))}
-                <div className="border-t border-sidebar-border p-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      handleLogout();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
+                {role !== 'passenger' && (
+                  <div className="border-t border-sidebar-border p-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        handleLogout();
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                )}
               </SheetContent>
             </Sheet>
             <h1 className="text-lg font-semibold tracking-tight text-foreground">{resolvedTitle}</h1>
@@ -331,7 +343,11 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link to={`/${role}/profile`}>
-                    {role === 'driver' ? 'Profile & Verification' : 'Profile Settings'}
+                    {role === 'driver'
+                      ? 'Profile & Verification'
+                      : role === 'passenger'
+                        ? 'Profile'
+                        : 'Profile Settings'}
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

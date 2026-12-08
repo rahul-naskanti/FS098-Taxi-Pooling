@@ -1,24 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
+import { useNavigate, useLocation, useOutletContext, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import PassengerOverview from './components/PassengerOverview.jsx';
 import FindRides from './components/FindRides.jsx';
 import MyBookings from './components/MyBookings.jsx';
-import RideHistory from './components/RideHistory.jsx';
-import SavedRoutes from './components/SavedRoutes.jsx';
 
 import { userService } from '@/services/userService';
 import { rideService } from '@/services/rideService';
 import { dashboardService } from '@/services/dashboardService';
+import { classifyPassengerBooking, sortUpcomingByDeparture } from './utils/tripStatus';
 
 function PassengerDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const outletContext = useOutletContext() || {};
 
   const [user, setUser] = useState(outletContext.user || null);
-  const [activeTab, setActiveTabState] = useState('dashboard');
   const [searchPickup, setSearchPickup] = useState('');
   const [searchDropoff, setSearchDropoff] = useState('');
 
@@ -29,20 +28,16 @@ function PassengerDashboard() {
     activePools: 0,
   });
 
-  const [weeklySavingsData, setWeeklySavingsData] = useState([
-    { day: 'Mon', amount: 0 },
-    { day: 'Tue', amount: 0 },
-    { day: 'Wed', amount: 0 },
-    { day: 'Thu', amount: 0 },
-    { day: 'Fri', amount: 0 },
-    { day: 'Sat', amount: 0 },
-    { day: 'Sun', amount: 0 },
-  ]);
-
+  const [weeklySavingsData, setWeeklySavingsData] = useState([]);
   const [activities, setActivities] = useState([]);
   const [bookings, setBookings] = useState([]);
-  const [savedRoutes, setSavedRoutes] = useState([]);
+
+  const [isLoadingBookings, setIsLoadingBookings] = useState(true);
+  const [bookingsError, setBookingsError] = useState('');
+  const [statsError, setStatsError] = useState('');
+
   const intervalRef = useRef(null);
+  const hasLoadedBookingsRef = useRef(false);
 
   useEffect(() => {
     if (outletContext.user) {
@@ -62,84 +57,43 @@ function PassengerDashboard() {
     fetchUserData();
   }, [outletContext.user]);
 
-  useEffect(() => {
-    const path = location.pathname;
-    if (path.includes('/passenger/find-rides')) {
-      setActiveTabState('findRides');
-    } else if (path.includes('/passenger/bookings')) {
-      setActiveTabState('bookings');
-    } else if (path.includes('/passenger/history')) {
-      setActiveTabState('history');
-    } else if (path.includes('/passenger/routes')) {
-      setActiveTabState('routes');
-    } else {
-      setActiveTabState('dashboard');
+  const getSectionFromPath = (path) => {
+    if (path.includes('/passenger/find-rides') || path.includes('/passenger/routes')) {
+      return 'findRides';
     }
-  }, [location.pathname]);
-
-  const setActiveTab = (tab) => {
-    setActiveTabState(tab);
-    const routeMap = {
-      dashboard: '/passenger/dashboard',
-      findRides: '/passenger/find-rides',
-      bookings: '/passenger/bookings',
-      history: '/passenger/history',
-      routes: '/passenger/routes',
-    };
-    if (routeMap[tab] && location.pathname !== routeMap[tab]) {
-      navigate(routeMap[tab]);
+    if (path.includes('/passenger/bookings') || path.includes('/passenger/history')) {
+      return 'myTrips';
     }
+    return 'dashboard';
   };
 
-  const fetchSavedRides = async () => {
-    try {
-      const data = await rideService.getSavedRides();
-      if (data.success && data.savedRides) {
-        const mappedSaved = data.savedRides.map((ride, idx) => ({
-          id: ride._id || idx,
-          name: `${ride.pickupLocation} → ${ride.dropLocation}`,
-          pickup: ride.pickupLocation,
-          dropoff: ride.dropLocation,
-          matches: ride.status === 'active' ? 1 : 0,
-        }));
-        setSavedRoutes(mappedSaved);
-      }
-    } catch (err) {
-      console.error('Error fetching saved rides:', err);
-    }
-  };
+  const activeSection = getSectionFromPath(location.pathname);
 
   const fetchDashboardStats = async () => {
     try {
       const data = await dashboardService.getPassengerStats();
       if (data.success) {
+        setStatsError('');
         setStats(data.stats);
-        if (Array.isArray(data.weeklySavings) && data.weeklySavings.length > 0) {
+        if (Array.isArray(data.weeklySavings)) {
           setWeeklySavingsData(data.weeklySavings);
         }
+      } else {
+        setStatsError(data.message || 'Could not load dashboard metrics.');
       }
     } catch (err) {
-      console.error('Error fetching passenger dashboard stats:', err);
+      setStatsError(err.message || 'Could not load dashboard metrics.');
     }
   };
 
   const mapBooking = (b) => {
     const effectiveStatus = b.bookingStatus || b.status || 'active';
     const rideStatus = b.rideStatus || 'active';
-    let label = 'Confirmed';
-    if (effectiveStatus === 'cancelled' || rideStatus === 'cancelled') {
-      label = 'Cancelled';
-    } else if (effectiveStatus === 'completed' || rideStatus === 'completed') {
-      label = 'Completed';
-    } else if (rideStatus === 'in_progress') {
-      label = 'In Progress';
-    }
-
     const seatsBooked = Number(b.seatsBooked) || 1;
     const totalFare = Number(b.totalFare ?? b.pricePerSeat ?? 0);
-    const farePerSeat = Number(b.farePerSeat ?? (totalFare / seatsBooked));
+    const farePerSeat = Number(b.farePerSeat ?? totalFare / seatsBooked);
 
-    return {
+    const base = {
       id: b.bookingId || b._id,
       bookingId: b.bookingId || b._id,
       bookingReference: b.bookingReference || `TP-${String(b._id).slice(-6).toUpperCase()}`,
@@ -160,13 +114,14 @@ function PassengerDashboard() {
       dropoff: b.dropLocation || '',
       departureDate: b.departureDate || '',
       departureTime: b.departureTime || '',
+      departureAt: b.departureAt || null,
+      timezoneOffsetMinutes: b.timezoneOffsetMinutes ?? null,
       time: `${b.departureTime || ''}${b.departureDate ? ` (${b.departureDate})` : ''}`,
       meetingInstructions: b.meetingInstructions || '',
       seatsBooked,
       farePerSeat,
       totalFare,
       price: totalFare,
-      status: label,
       rawStatus: effectiveStatus,
       rideStatus,
       paymentStatus: b.paymentStatus || 'pending',
@@ -178,12 +133,27 @@ function PassengerDashboard() {
       review: b.review || null,
       rating: b.review?.rating || null,
     };
+
+    const classification = classifyPassengerBooking(base);
+    return {
+      ...base,
+      status: classification.displayStatus,
+      tripBucket: classification.tripBucket,
+      canCancel: classification.canCancel,
+      canReview: classification.canReview,
+      isPastPending: classification.isPastPending,
+    };
   };
 
-  const fetchBookings = async () => {
+  const fetchBookings = async ({ showLoader = false } = {}) => {
+    if (showLoader || !hasLoadedBookingsRef.current) {
+      setIsLoadingBookings(true);
+    }
     try {
       const data = await rideService.getPassengerBookings();
       if (data.success && Array.isArray(data.bookings)) {
+        setBookingsError('');
+        hasLoadedBookingsRef.current = true;
         const mapped = data.bookings.map(mapBooking);
         setBookings(mapped);
 
@@ -194,23 +164,32 @@ function PassengerDashboard() {
               ? `Cancelled ${item.seatsBooked} seat(s) on ${item.pickup} → ${item.dropoff}`
               : item.status === 'Completed'
                 ? `Completed trip with ${item.driverName} (${item.pickup} → ${item.dropoff})`
-                : `Confirmed ${item.seatsBooked} seat(s) with ${item.driverName} (${item.bookingReference})`,
+                : item.status === 'Status pending'
+                  ? `Status pending for ${item.pickup} → ${item.dropoff} (${item.bookingReference})`
+                  : item.status === 'In Progress'
+                    ? `Trip in progress with ${item.driverName} (${item.pickup} → ${item.dropoff})`
+                    : `Confirmed ${item.seatsBooked} seat(s) with ${item.driverName} (${item.bookingReference})`,
           time: item.bookedAt ? new Date(item.bookedAt).toLocaleDateString() : 'Recent',
-          type: item.status === 'Cancelled' ? 'cancel' : item.status === 'Completed' ? 'completed' : 'joined',
+          type:
+            item.status === 'Cancelled'
+              ? 'cancel'
+              : item.status === 'Completed'
+                ? 'completed'
+                : 'joined',
         }));
         setActivities(derivedActivities);
+      } else {
+        setBookingsError(data.message || 'Failed to load your trips.');
       }
     } catch (err) {
-      console.error('Error fetching passenger bookings:', err);
+      setBookingsError(err.message || 'Failed to load your trips.');
+    } finally {
+      setIsLoadingBookings(false);
     }
   };
 
-  const refreshData = async () => {
-    await Promise.all([
-      fetchDashboardStats(),
-      fetchBookings(),
-      fetchSavedRides(),
-    ]);
+  const refreshData = async ({ showLoader = false } = {}) => {
+    await Promise.all([fetchDashboardStats(), fetchBookings({ showLoader })]);
   };
 
   useEffect(() => {
@@ -245,13 +224,11 @@ function PassengerDashboard() {
     return false;
   };
 
-  const activeBookings = bookings.filter(
-    (b) => b.status === 'Confirmed' || b.status === 'In Progress'
+  const upcomingBookings = sortUpcomingByDeparture(
+    bookings.filter((b) => b.tripBucket === 'upcoming')
   );
-
-  const historyBookings = bookings.filter(
-    (b) => b.status === 'Completed' || b.status === 'Cancelled'
-  );
+  const inProgressBookings = bookings.filter((b) => b.tripBucket === 'in_progress');
+  const historyBookings = bookings.filter((b) => b.tripBucket === 'history');
 
   const historyList = historyBookings.map((b) => ({
     id: b.id,
@@ -264,6 +241,9 @@ function PassengerDashboard() {
     seatsBooked: b.seatsBooked,
     fare: b.totalFare,
     status: b.status,
+    canCancel: b.canCancel,
+    canReview: b.canReview,
+    isPastPending: b.isPastPending,
     cancellationReason: b.cancellationReason,
     hasReview: b.hasReview,
     review: b.review,
@@ -271,54 +251,69 @@ function PassengerDashboard() {
     rawBooking: b,
   }));
 
-  const maxSavings = Math.max(...weeklySavingsData.map((d) => d.amount), 1);
+  const bookingIdParam = searchParams.get('bookingId') || '';
+  const deepLinkedBooking = bookingIdParam
+    ? bookings.find((b) => String(b.id) === bookingIdParam || String(b.bookingId) === bookingIdParam)
+    : null;
+
+  const rawTabParam = searchParams.get('tab');
+  const myTripsTab = ['upcoming', 'in_progress', 'history'].includes(rawTabParam)
+    ? rawTabParam
+    : location.pathname.includes('/passenger/history')
+      ? 'history'
+      : deepLinkedBooking
+        ? deepLinkedBooking.tripBucket
+        : 'upcoming';
+
+  const handleMyTripsTabChange = (nextTab, { preserveBookingId = false } = {}) => {
+    const next = new URLSearchParams();
+    next.set('tab', nextTab);
+    if (preserveBookingId && bookingIdParam) {
+      next.set('bookingId', bookingIdParam);
+    }
+    navigate(`/passenger/bookings?${next.toString()}`);
+  };
+
   const userName = user ? user.fullName : 'Passenger';
+  const isRoutesMode = location.pathname.includes('/passenger/routes');
 
   return (
     <div className="space-y-6">
-      {activeTab === 'dashboard' && (
+      {activeSection === 'dashboard' && (
         <PassengerOverview
           stats={stats}
           weeklySavingsData={weeklySavingsData}
-          maxSavings={maxSavings}
-          upcomingRides={activeBookings}
-          handleCancelBooking={(id) => {
-            const target = activeBookings.find((b) => b.id === id);
-            if (target) {
-              navigate(`/passenger/bookings?bookingId=${id}`);
-            }
-          }}
+          upcomingRides={upcomingBookings}
+          inProgressRides={inProgressBookings}
           activities={activities}
-          setActiveTab={setActiveTab}
+          isLoading={isLoadingBookings}
+          errorMessage={bookingsError || statsError}
+          onRefresh={() => refreshData({ showLoader: true })}
           userName={userName}
         />
       )}
 
-      {activeTab === 'findRides' && (
+      {activeSection === 'findRides' && (
         <FindRides
-          onBookingSuccess={refreshData}
+          onBookingSuccess={() => refreshData()}
           initialPickup={searchPickup}
           initialDropoff={searchDropoff}
+          defaultShowSavedRoutes={isRoutesMode}
         />
       )}
 
-      {activeTab === 'bookings' && (
+      {activeSection === 'myTrips' && (
         <MyBookings
-          upcomingRides={activeBookings}
+          allBookings={bookings}
+          upcomingTrips={upcomingBookings}
+          inProgressTrips={inProgressBookings}
+          historyList={historyList}
+          activeTab={myTripsTab}
+          onTabChange={handleMyTripsTabChange}
+          isLoadingBookings={isLoadingBookings}
+          bookingsError={bookingsError}
+          onRefresh={() => refreshData({ showLoader: true })}
           handleCancelBooking={handleCancelBooking}
-        />
-      )}
-
-      {activeTab === 'history' && (
-        <RideHistory historyList={historyList} onRefresh={refreshData} />
-      )}
-
-      {activeTab === 'routes' && (
-        <SavedRoutes
-          savedRoutes={savedRoutes}
-          setSearchPickup={setSearchPickup}
-          setSearchDropoff={setSearchDropoff}
-          setActiveTab={setActiveTab}
         />
       )}
     </div>
