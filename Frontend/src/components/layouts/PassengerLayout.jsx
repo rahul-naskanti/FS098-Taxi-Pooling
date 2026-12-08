@@ -17,7 +17,7 @@ function PassengerLayout() {
 
       if (!token || isTokenExpired(token)) {
         sessionStorage.clear();
-        navigate('/login', { replace: true, state: { returnTo: location.pathname + location.search } });
+        navigate('/login', { replace: true });
         return;
       }
 
@@ -40,13 +40,13 @@ function PassengerLayout() {
       } catch (err) {
         console.error('Session validation failed:', err);
         sessionStorage.clear();
-        navigate('/login', { replace: true, state: { returnTo: location.pathname + location.search } });
+        navigate('/login', { replace: true });
       } finally {
         setIsLoadingUser(false);
       }
     };
     validateSession();
-  }, [navigate, location.pathname, location.search]);
+  }, [navigate, location.pathname]);
 
   if (isLoadingUser) {
     return (
