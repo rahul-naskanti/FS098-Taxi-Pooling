@@ -22,8 +22,24 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['join', 'cancel', 'payment', 'verification', 'general'],
+      enum: ['join', 'cancel', 'payment', 'verification', 'trip', 'report', 'review', 'general'],
       default: 'general'
+    },
+    relatedRide: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Ride'
+    },
+    relatedBooking: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Booking'
+    },
+    relatedReport: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Report'
+    },
+    link: {
+      type: String,
+      default: ''
     },
     isRead: {
       type: Boolean,
@@ -34,6 +50,9 @@ const notificationSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ user: 1, isRead: 1 });
 
 const Notification = mongoose.model('Notification', notificationSchema);
 

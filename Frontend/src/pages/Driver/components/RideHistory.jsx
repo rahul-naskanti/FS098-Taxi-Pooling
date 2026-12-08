@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Copy, Flag } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Table,
   TableBody,
@@ -9,14 +11,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { ReportProblemDialog } from '@/components/common/ReportProblemDialog';
 
-function RideHistory({ historyList = [] }) {
+function RideHistory({ historyList = [], handleDuplicateRide }) {
+  const [reportTarget, setReportTarget] = useState(null);
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold">Ride History</h2>
         <p className="text-sm text-muted-foreground">
-          Review completed ride pools, passenger counts, and earnings.
+          Completed and cancelled ride pools. Duplicate any previous route into a new draft or report an issue.
         </p>
       </div>
 
@@ -26,23 +31,29 @@ function RideHistory({ historyList = [] }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Route</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Passengers</TableHead>
-                <TableHead>Earnings</TableHead>
+                <TableHead>Departure</TableHead>
+                <TableHead>Booked Seats</TableHead>
+                <TableHead>Est. Net (90%)</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {historyList.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                    No ride history found. Create your first ride pool to view trip logs here.
+                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    No completed or cancelled rides yet.
                   </TableCell>
                 </TableRow>
               ) : (
                 historyList.map((item) => (
                   <TableRow key={item.id}>
-                    <TableCell className="font-medium">{item.route}</TableCell>
+                    <TableCell className="font-medium">
+                      <p>{item.route}</p>
+                      {item.cancellationReason ? (
+                        <p className="text-xs text-destructive">Reason: {item.cancellationReason}</p>
+                      ) : null}
+                    </TableCell>
                     <TableCell>{item.date}</TableCell>
                     <TableCell>{item.passengers}</TableCell>
                     <TableCell>₹{item.earned}</TableCell>
@@ -54,6 +65,26 @@ function RideHistory({ historyList = [] }) {
                         {item.status}
                       </Badge>
                     </TableCell>
+                    <TableCell className="space-x-1 text-right">
+                      {handleDuplicateRide && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleDuplicateRide(item)}
+                        >
+                          <Copy className="mr-1 h-3.5 w-3.5" />
+                          Duplicate
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setReportTarget(item)}
+                      >
+                        <Flag className="mr-1 h-3.5 w-3.5" />
+                        Report
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -61,6 +92,13 @@ function RideHistory({ historyList = [] }) {
           </Table>
         </CardContent>
       </Card>
+
+      <ReportProblemDialog
+        open={!!reportTarget}
+        onOpenChange={(o) => !o && setReportTarget(null)}
+        rideId={reportTarget?.id}
+        contextLabel={reportTarget ? `Report issue for ride ${reportTarget.route}` : ''}
+      />
     </div>
   );
 }

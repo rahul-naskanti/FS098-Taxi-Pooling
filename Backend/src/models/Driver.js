@@ -76,9 +76,44 @@ const driverSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    verifiedAt: {
+      type: Date,
+      default: null
+    },
+    verificationHistory: [
+      {
+        status: { type: String, required: true },
+        reason: { type: String, default: '' },
+        adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        adminName: { type: String, default: '' },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
     isActive: {
       type: Boolean,
       default: true
+    },
+    statusHistory: [
+      {
+        isActive: { type: Boolean, required: true },
+        reason: { type: String, default: '' },
+        adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        adminName: { type: String, default: '' },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
+    averageRating: {
+      type: Number,
+      default: null
+    },
+    reviewCount: {
+      type: Number,
+      default: 0
     },
     licenseDocument: {
       type: documentMetadataSchema,

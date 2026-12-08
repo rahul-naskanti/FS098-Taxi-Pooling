@@ -69,10 +69,16 @@ function AdminDrivers() {
     fetchDrivers();
   };
 
-  const handleToggleStatus = async (driverId) => {
+  const handleToggleStatus = async (driverId, currentActive) => {
+    const actionLabel = currentActive ? 'Deactivate' : 'Reactivate';
+    const reason = window.prompt(
+      `Enter audit reason to ${actionLabel.toLowerCase()} this driver account (optional):`,
+      ''
+    );
+    if (reason === null) return;
     setTogglingDriverId(driverId);
     try {
-      const res = await adminService.toggleUserStatus(driverId);
+      const res = await adminService.toggleUserStatus(driverId, reason.trim());
       if (res.success) {
         setDrivers((prev) =>
           prev.map((d) => (d._id === driverId ? { ...d, isActive: res.isActive } : d))
@@ -240,7 +246,7 @@ function AdminDrivers() {
                         size="sm"
                         variant="outline"
                         disabled={togglingDriverId === d._id}
-                        onClick={() => handleToggleStatus(d._id)}
+                        onClick={() => handleToggleStatus(d._id, d.isActive)}
                       >
                         {togglingDriverId === d._id
                           ? 'Updating...'

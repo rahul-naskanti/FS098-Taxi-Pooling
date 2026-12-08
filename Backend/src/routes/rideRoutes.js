@@ -5,7 +5,10 @@ const {
   getAllRides,
   joinRide,
   getDriverRides,
+  getDriverManifest,
   getPassengerBookings,
+  startRide,
+  completeRide,
   cancelRide,
   leaveRide,
   removePassenger,
@@ -19,7 +22,14 @@ const {
 const { protect, authorizeRoles, requireVerifiedDriver } = require('../middleware/authMiddleware');
 const { validate } = require('../middleware/validateMiddleware');
 const { checkIdempotency } = require('../middleware/idempotencyMiddleware');
-const { createRideSchema, searchRideSchema, nearbyRideQuerySchema } = require('../validators/ride.schema');
+const {
+  createRideSchema,
+  joinRideBodySchema,
+  cancelBookingSchema,
+  cancelRideSchema,
+  searchRideSchema,
+  nearbyRideQuerySchema
+} = require('../validators/ride.schema');
 const { objectIdParamSchema } = require('../validators/common.schema');
 
 // NOTE: Non-parameterized routes registered FIRST to prevent route parameter collision (Express matches top-to-bottom)
@@ -53,6 +63,11 @@ router.post('/save', protect, authorizeRoles('passenger'), saveRide);
 // @desc    Get rides created by the logged-in driver
 // @access  Private (Driver only)
 router.get('/driver/my-rides', protect, authorizeRoles('driver'), getDriverRides);
+
+// @route   GET /api/rides/driver/manifest
+// @desc    Get authoritative passenger manifest for logged-in driver
+// @access  Private (Driver only)
+router.get('/driver/manifest', protect, authorizeRoles('driver'), getDriverManifest);
 
 // @route   GET /api/rides/passenger/bookings
 // @desc    Get bookings joined by the logged-in passenger
@@ -90,18 +105,43 @@ router.post(
   authorizeRoles('passenger'),
   validate(objectIdParamSchema, 'params'),
   checkIdempotency(false),
+  validate(joinRideBodySchema, 'body'),
   joinRide
 );
 
 // @route   POST /api/rides/:id/leave
 // @desc    Leave a joined ride pool
 // @access  Private (Passenger only)
-router.post('/:id/leave', protect, authorizeRoles('passenger'), leaveRide);
+router.post(
+  '/:id/leave',
+  protect,
+  authorizeRoles('passenger'),
+  validate(objectIdParamSchema, 'params'),
+  validate(cancelBookingSchema, 'body'),
+  leaveRide
+);
+
+// @route   PATCH /api/rides/:id/start
+// @desc    Start a scheduled ride trip
+// @access  Private (Driver only)
+router.patch('/:id/start', protect, authorizeRoles('driver'), validate(objectIdParamSchema, 'params'), startRide);
+
+// @route   PATCH /api/rides/:id/complete
+// @desc    Complete an active/in-progress ride trip
+// @access  Private (Driver only)
+router.patch('/:id/complete', protect, authorizeRoles('driver'), validate(objectIdParamSchema, 'params'), completeRide);
 
 // @route   PATCH /api/rides/:id/cancel
 // @desc    Cancel a ride pool
 // @access  Private (Driver only)
-router.patch('/:id/cancel', protect, authorizeRoles('driver'), validate(objectIdParamSchema, 'params'), cancelRide);
+router.patch(
+  '/:id/cancel',
+  protect,
+  authorizeRoles('driver'),
+  validate(objectIdParamSchema, 'params'),
+  validate(cancelRideSchema, 'body'),
+  cancelRide
+);
 
 // @route   GET /api/rides/:id
 // @desc    Get single ride pool by ID

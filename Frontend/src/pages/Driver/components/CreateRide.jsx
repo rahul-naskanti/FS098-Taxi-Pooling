@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, PlusCircle } from 'lucide-react';
+import { CheckCircle2, Copy, PlusCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -33,6 +34,9 @@ function CreateRide({
   notes,
   setNotes,
   formStatus,
+  isDuplicateDraft = false,
+  draftConfirmed = true,
+  setDraftConfirmed,
   handleCreateRide,
 }) {
   const [errors, setErrors] = useState({});
@@ -43,11 +47,16 @@ function CreateRide({
     if (dropoff && !dropoff.trim()) tempErrors.dropoff = 'Drop location is required';
 
     if (date) {
-      const selectedDate = new Date(date);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      if (selectedDate < today) {
-        tempErrors.date = 'Date cannot be in the past';
+      const selectedDateOnly = new Date(`${date}T00:00:00`);
+      if (selectedDateOnly < today) {
+        tempErrors.date = 'Departure date must be today or in the future';
+      } else if (time) {
+        const dt = new Date(`${date}T${time}`);
+        if (!Number.isNaN(dt.getTime()) && dt <= new Date()) {
+          tempErrors.time = 'Departure date and time must be in the future';
+        }
       }
     }
 
@@ -66,23 +75,46 @@ function CreateRide({
     }
 
     setErrors(tempErrors);
-  }, [pickup, dropoff, date, seats, price]);
+  }, [pickup, dropoff, date, time, seats, price]);
 
   const isFormInvalid = () => {
     if (!pickup.trim() || !dropoff.trim() || !date || !time || !seats || !price) {
       return true;
     }
+    if (isDuplicateDraft && !draftConfirmed) {
+      return true;
+    }
     return Object.keys(errors).length > 0;
   };
+
+  const nowLocal = new Date();
+  const minDateStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(nowLocal.getDate()).padStart(2, '0')}`;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <h2 className="text-2xl font-bold">Create Ride Pool</h2>
+        <h2 className="text-2xl font-bold">
+          {isDuplicateDraft ? 'Duplicate Ride Draft' : 'Create Ride Pool'}
+        </h2>
         <p className="text-sm text-muted-foreground">
-          Publish a route and share empty seats along your daily commute path.
+          {isDuplicateDraft
+            ? 'Route and vehicle details are prefilled. Choose a future departure and confirm seats & fare.'
+            : 'Publish a route and share empty seats along your daily commute path.'}
         </p>
       </div>
+
+      {isDuplicateDraft && (
+        <Alert>
+          <Copy className="h-4 w-4" />
+          <AlertDescription>
+            Duplicated from a previous ride. Set a <strong>new future departure date and time</strong>{' '}
+            and confirm the seat count and fare per seat below before publishing.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {formStatus && (
         <Alert className="border-success/40 bg-success/10">
@@ -132,6 +164,7 @@ function CreateRide({
                 <Input
                   id="cr-date"
                   type="date"
+                  min={minDateStr}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   required
@@ -148,6 +181,7 @@ function CreateRide({
                   onChange={(e) => setTime(e.target.value)}
                   required
                 />
+                {errors.time && <p className="text-xs text-destructive">{errors.time}</p>}
               </div>
 
               <div className="space-y-1.5">
@@ -204,6 +238,21 @@ function CreateRide({
                 placeholder="Pickup gate, luggage allowance, AC preference..."
               />
             </div>
+
+            {isDuplicateDraft && setDraftConfirmed && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border bg-muted/30 p-3 text-xs">
+                <Checkbox
+                  checked={draftConfirmed}
+                  onCheckedChange={(c) => setDraftConfirmed(Boolean(c))}
+                  className="mt-0.5"
+                />
+                <span>
+                  I confirm the seat capacity (<strong>{seats || 0} seats</strong>) and fare (
+                  <strong>₹{price || 0}/seat</strong>) and the new future departure schedule before
+                  publishing.
+                </span>
+              </label>
+            )}
 
             <Button type="submit" className="w-full" disabled={isFormInvalid()}>
               <PlusCircle className="mr-1.5 h-4 w-4" />

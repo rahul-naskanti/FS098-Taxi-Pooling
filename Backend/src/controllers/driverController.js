@@ -14,9 +14,10 @@ const uploadDriverDocuments = async (req, res) => {
   const files = req.files || {};
   const licenseFile = files.licenseImage ? files.licenseImage[0] : null;
   const rcFile = files.rcDocument ? files.rcDocument[0] : null;
+  const idProofFile = files.idProof ? files.idProof[0] : null;
 
-  if (!licenseFile && !rcFile) {
-    throw new AppError('Please provide at least one document (licenseImage or rcDocument)', 400);
+  if (!licenseFile && !rcFile && !idProofFile) {
+    throw new AppError('Please provide at least one document (licenseImage, rcDocument, or idProof)', 400);
   }
 
   // Handle License Document Upload & Replacement
@@ -65,15 +66,45 @@ const uploadDriverDocuments = async (req, res) => {
     driver.uploadedDocuments.rcDocument = rcResult.secure_url;
   }
 
+  // Handle ID Proof Upload & Replacement
+  if (idProofFile) {
+    const idResult = await uploadToCloudinary(
+      idProofFile.buffer,
+      'taxi_pooling/driver_docs',
+      `idproof_${driver._id}`
+    );
+
+    driver.uploadedDocuments = driver.uploadedDocuments || {};
+    driver.uploadedDocuments.idProof = idResult.secure_url;
+  }
+
+  // Resubmission always resets verification to pending until an admin reviews
   driver.verificationStatus = 'pending';
+  driver.isVerified = false;
+  driver.rejectionReason = '';
+  driver.verificationHistory = driver.verificationHistory || [];
+  driver.verificationHistory.push({
+    status: 'pending',
+    reason: 'Documents uploaded/resubmitted by driver for review',
+    adminId: driver._id,
+    adminName: driver.fullName,
+    timestamp: new Date()
+  });
   await driver.save();
+
+  const { delCache } = require('../utils/cache');
+  await delCache('admin_dashboard_stats');
+  await delCache(`driver_dashboard_stats:${driver._id}`);
 
   res.status(200).json({
     success: true,
-    message: 'Verification documents uploaded successfully',
+    message: 'Verification documents uploaded and queued for review',
+    verificationStatus: driver.verificationStatus,
+    isVerified: driver.isVerified,
     documents: {
       licenseDocument: driver.licenseDocument,
-      rcDocument: driver.rcDocument
+      rcDocument: driver.rcDocument,
+      idProof: driver.uploadedDocuments?.idProof || ''
     }
   });
 };
@@ -92,7 +123,9 @@ const getDriverDocuments = async (req, res) => {
     throw new AppError('Forbidden: Not authorized to access these verification documents', 403);
   }
 
-  const driver = await Driver.findById(targetDriverId).select('licenseDocument rcDocument verificationStatus rejectionReason');
+  const driver = await Driver.findById(targetDriverId).select(
+    'licenseDocument rcDocument uploadedDocuments verificationStatus rejectionReason isVerified verifiedAt verificationHistory'
+  );
   if (!driver) {
     throw new AppError('Driver not found', 404);
   }
@@ -100,9 +133,14 @@ const getDriverDocuments = async (req, res) => {
   res.status(200).json({
     success: true,
     verificationStatus: driver.verificationStatus,
+    isVerified: driver.isVerified,
+    rejectionReason: driver.rejectionReason || '',
+    verifiedAt: driver.verifiedAt || null,
+    verificationHistory: driver.verificationHistory || [],
     documents: {
       licenseDocument: driver.licenseDocument,
-      rcDocument: driver.rcDocument
+      rcDocument: driver.rcDocument,
+      uploadedDocuments: driver.uploadedDocuments || {}
     }
   });
 };

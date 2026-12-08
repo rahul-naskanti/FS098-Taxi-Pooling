@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Bookmark,
   Star,
@@ -52,8 +53,12 @@ const HYDERABAD_HUBS = [
 ];
 
 function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }) {
-  const [pickup, setPickup] = useState(initialPickup);
-  const [drop, setDrop] = useState(initialDropoff);
+  const [searchParams] = useSearchParams();
+  const queryPickup = searchParams.get('pickup') || initialPickup;
+  const queryDrop = searchParams.get('drop') || initialDropoff;
+
+  const [pickup, setPickup] = useState(queryPickup);
+  const [drop, setDrop] = useState(queryDrop);
   const [date, setDate] = useState('');
   const [passengers, setPassengers] = useState(1);
 
@@ -88,14 +93,19 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [bookingDetails, setBookingDetails] = useState(null);
+  const [idempotencyKey, setIdempotencyKey] = useState('');
   const [isBookingInProgress, setIsBookingInProgress] = useState(false);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const nowLocal = new Date();
+  const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(nowLocal.getDate()).padStart(2, '0')}`;
 
   useEffect(() => {
-    if (initialPickup) setPickup(initialPickup);
-    if (initialDropoff) setDrop(initialDropoff);
-  }, [initialPickup, initialDropoff]);
+    if (queryPickup) setPickup(queryPickup);
+    if (queryDrop) setDrop(queryDrop);
+  }, [queryPickup, queryDrop]);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -117,7 +127,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
         const [savedRes, recentRes, searchRes] = await Promise.all([
           rideService.getSavedRides(),
           rideService.getRecentSearches(),
-          rideService.searchRides({ pickup: initialPickup, drop: initialDropoff, passengers: 1 }),
+          rideService.searchRides({ pickup: queryPickup, drop: queryDrop, passengers: 1 }),
         ]);
 
         if (savedRes.success) {
@@ -136,7 +146,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
       }
     };
     initData();
-  }, [initialPickup, initialDropoff]);
+  }, [queryPickup, queryDrop]);
 
   const handlePickupChange = (val) => {
     setPickup(val);
@@ -207,12 +217,17 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
   };
 
   const handleOpenBooking = (ride) => {
-    const avail = ride.remainingSeats !== undefined ? ride.remainingSeats : ride.availableSeats || 1;
+    const avail = ride.availableSeats ?? ride.remainingSeats ?? 1;
+    const generatedKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `bk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     setBookingRide(ride);
     setBookedCount(Math.min(passengers, avail));
     setTermsAccepted(false);
     setBookingSuccess(false);
     setBookingDetails(null);
+    setIdempotencyKey(generatedKey);
   };
 
   const handleConfirmBooking = async () => {
@@ -222,29 +237,30 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
     }
     setIsBookingInProgress(true);
     try {
-      const rate = bookingRide.farePerSeat || bookingRide.pricePerSeat;
-      const total = rate * bookedCount;
-      const res = await rideService.bookRide({
-        rideId: bookingRide._id || bookingRide.id,
-        seatsBooked: bookedCount,
-        totalFare: total,
-      });
+      const res = await rideService.bookRide(
+        {
+          rideId: bookingRide._id || bookingRide.id,
+          seatsBooked: bookedCount,
+        },
+        idempotencyKey
+      );
 
       if (res.success) {
         setBookingDetails(res.booking);
         setBookingSuccess(true);
+        const seatsDelta = res.booking?.seatsBooked || bookedCount;
         setRides((prev) =>
           prev.map((r) =>
             r._id === bookingRide._id
               ? {
                   ...r,
-                  remainingSeats: (r.remainingSeats ?? r.availableSeats) - bookedCount,
-                  availableSeats: r.availableSeats - bookedCount,
+                  availableSeats: Math.max(0, (r.availableSeats ?? 0) - seatsDelta),
+                  remainingSeats: Math.max(0, (r.remainingSeats ?? r.availableSeats ?? 0) - seatsDelta),
                 }
               : r
           )
         );
-        toast.success('Booking confirmed successfully!');
+        toast.success('Instant booking confirmed!');
         if (onBookingSuccess) {
           onBookingSuccess();
         }
@@ -257,9 +273,11 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
   };
 
   const handleShareRide = (ride) => {
-    const url = `${window.location.origin}/rides/${ride._id || ride.id}`;
+    const url = `${window.location.origin}/passenger/find-rides?pickup=${encodeURIComponent(
+      ride.pickupLocation || ''
+    )}&drop=${encodeURIComponent(ride.dropLocation || '')}`;
     navigator.clipboard?.writeText(url);
-    toast.success('Ride link copied to clipboard!');
+    toast.success('Ride search link copied to clipboard!');
   };
 
   const toggleFilter = (val, state, setState) => {
@@ -282,11 +300,12 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
   };
 
   const finalFilteredRides = rides.filter((ride) => {
-    const fare = ride.farePerSeat || ride.pricePerSeat || 0;
+    const fare = ride.pricePerSeat ?? ride.farePerSeat ?? 0;
     if (fare > maxPrice) return false;
     if (selectedVehicles.length > 0 && !selectedVehicles.includes(ride.vehicleType)) return false;
-    if (minRating > 0 && (ride.driverRating || 0) < minRating) return false;
-    if (verifiedOnly && !ride.isVerifiedDriver) return false;
+    const realRating = ride.driver?.averageRating ?? ride.driverRating ?? 0;
+    if (minRating > 0 && realRating < minRating) return false;
+    if (verifiedOnly && !(ride.isVerifiedDriver || ride.driver?.isVerified)) return false;
     if (instantOnly && !ride.instantBooking) return false;
     if (femaleFriendlyOnly && !ride.femaleFriendly) return false;
     if (acFilter === 'ac' && !ride.acService) return false;
@@ -640,11 +659,12 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
           ) : (
             finalFilteredRides.map((ride) => {
               const rideId = ride._id || ride.id;
-              const fare = ride.farePerSeat || ride.pricePerSeat;
-              const seatsLeft =
-                ride.remainingSeats !== undefined ? ride.remainingSeats : ride.availableSeats;
+              const fare = ride.pricePerSeat ?? ride.farePerSeat ?? 0;
+              const seatsLeft = Number(ride.availableSeats ?? ride.remainingSeats ?? 0);
               const isSaved = savedRideIds.includes(rideId);
               const driverName = ride.driver ? ride.driver.fullName : 'Verified Driver';
+              const avgRating = ride.driver?.averageRating ?? ride.driverRating;
+              const reviewCount = ride.driver?.reviewCount || 0;
 
               return (
                 <Card key={rideId}>
@@ -655,7 +675,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
                           {ride.pickupLocation} → {ride.dropLocation}
                         </span>
                         {ride.vehicleType && <Badge variant="secondary">{ride.vehicleType}</Badge>}
-                        {ride.isVerifiedDriver && (
+                        {(ride.isVerifiedDriver || ride.driver?.isVerified) && (
                           <Badge variant="outline" className="gap-1 text-teal border-teal/40">
                             <CheckCircle2 className="h-3 w-3" /> Verified
                           </Badge>
@@ -665,17 +685,21 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
                             <Wind className="h-3 w-3" /> AC
                           </Badge>
                         )}
-                        {ride.instantBooking && (
-                          <Badge variant="outline" className="gap-1">
-                            <Zap className="h-3 w-3 text-primary" /> Instant
-                          </Badge>
-                        )}
+                        <Badge variant="outline" className="gap-1">
+                          <Zap className="h-3 w-3 text-primary" /> Instant Confirmation
+                        </Badge>
                       </div>
 
                       <p className="text-sm text-muted-foreground">
                         {driverName} ·{' '}
-                        <Star className="inline h-3.5 w-3.5 fill-primary text-primary" />{' '}
-                        {ride.driverRating || '4.9'}
+                        {typeof avgRating === 'number' && reviewCount > 0 ? (
+                          <>
+                            <Star className="inline h-3.5 w-3.5 fill-primary text-primary" />{' '}
+                            {avgRating.toFixed(1)} ({reviewCount})
+                          </>
+                        ) : (
+                          <span>New driver (unrated)</span>
+                        )}
                         {ride.driver?.vehicleName ? ` · ${ride.driver.vehicleName}` : ''}
                       </p>
 
@@ -686,10 +710,7 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
                         </span>
                         <span className="flex items-center gap-1">
                           <Users className="h-3.5 w-3.5" />
-                          {seatsLeft} seats left
-                        </span>
-                        <span>
-                          {ride.rideDistance || 15} km · ~{ride.rideDuration || 0.6} hrs
+                          {seatsLeft} {seatsLeft === 1 ? 'seat' : 'seats'} available
                         </span>
                       </div>
                     </div>
@@ -838,28 +859,35 @@ function FindRides({ onBookingSuccess, initialPickup = '', initialDropoff = '' }
             <div className="space-y-4">
               <div className="flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 p-4">
                 <CheckCircle2 className="h-6 w-6 shrink-0 text-success" />
-                <div className="text-sm">
-                  <p className="font-semibold">Your seat is reserved!</p>
-                  <p className="text-xs text-muted-foreground">
-                    Ref: <span className="font-mono">{bookingDetails?._id || 'CONFIRMED'}</span>
+                  <div className="text-sm">
+                    <p className="font-semibold">Your seat is reserved!</p>
+                    <p className="text-xs text-muted-foreground">
+                      Ticket Ref:{' '}
+                      <span className="font-mono font-semibold text-foreground">
+                        {bookingDetails?.bookingReference || bookingDetails?._id || 'CONFIRMED'}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-1.5 rounded-lg border bg-muted/40 p-3 text-sm">
+                  <p>
+                    <strong>Seats Booked:</strong> {bookingDetails?.seatsBooked || bookedCount}
+                  </p>
+                  <p>
+                    <strong>Estimated Total Fare:</strong> ₹
+                    {bookingDetails?.totalFare ??
+                      (bookingRide.pricePerSeat ?? bookingRide.farePerSeat ?? 0) * bookedCount}
+                  </p>
+                  <p>
+                    <strong>Status:</strong> Confirmed (Pay on ride / pending gateway)
+                  </p>
+                  <p>
+                    <strong>Departure:</strong> {bookingRide.departureDate} at {bookingRide.departureTime}
+                  </p>
+                  <p className="text-xs text-muted-foreground pt-1">
+                    Open My Bookings to view the driver&apos;s contact details and full ticket.
                   </p>
                 </div>
-              </div>
-              <div className="space-y-1.5 rounded-lg border bg-muted/40 p-3 text-sm">
-                <p>
-                  <strong>Seats Booked:</strong> {bookedCount}
-                </p>
-                <p>
-                  <strong>Total Fare:</strong> ₹
-                  {(bookingRide.farePerSeat || bookingRide.pricePerSeat) * bookedCount}
-                </p>
-                <p>
-                  <strong>Driver Contact:</strong> {bookingRide.driver?.phone || 'Available in My Bookings'}
-                </p>
-                <p>
-                  <strong>Departure:</strong> {bookingRide.departureDate} at {bookingRide.departureTime}
-                </p>
-              </div>
               <DialogFooter>
                 <Button
                   onClick={() => {

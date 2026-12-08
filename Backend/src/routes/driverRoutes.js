@@ -15,7 +15,8 @@ router.post(
   authorizeRoles('driver'),
   upload.fields([
     { name: 'licenseImage', maxCount: 1 },
-    { name: 'rcDocument', maxCount: 1 }
+    { name: 'rcDocument', maxCount: 1 },
+    { name: 'idProof', maxCount: 1 }
   ]),
   uploadDriverDocuments
 );

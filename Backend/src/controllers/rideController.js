@@ -8,11 +8,14 @@ const Notification = require('../models/Notification');
 const AppError = require('../utils/AppError');
 const { delCache } = require('../utils/cache');
 
+// Helper to extract canonical string user ID (supports plain mock objects without Mongoose .id virtual)
+const getActorId = (user) => String(user?.id || user?._id || '');
+
 // @desc    Create a new ride pool
 // @route   POST /api/rides
 // @access  Private (Driver only)
 const createRide = async (req, res) => {
-  const ride = await rideService.createRide(req.body, req.user.id);
+  const ride = await rideService.createRide(req.body, getActorId(req.user), req.user);
   res.status(201).json({
     success: true,
     ride
@@ -36,7 +39,8 @@ const getAllRides = async (req, res) => {
 // @route   POST /api/rides/:id/join
 // @access  Private (Passenger only)
 const joinRide = async (req, res) => {
-  const { ride, booking, payment } = await rideService.joinRide(req.params.id, req.user.id);
+  const seats = req.body?.seatsBooked !== undefined ? Number(req.body.seatsBooked) : 1;
+  const { ride, booking, payment } = await rideService.bookSeats(req.params.id, getActorId(req.user), seats);
   res.status(200).json({
     success: true,
     message: 'Joined ride pool successfully',
@@ -50,10 +54,21 @@ const joinRide = async (req, res) => {
 // @route   GET /api/rides/driver/my-rides
 // @access  Private (Driver only)
 const getDriverRides = async (req, res) => {
-  const rides = await rideService.getDriverRides(req.user.id);
+  const rides = await rideService.getDriverRides(getActorId(req.user));
   res.status(200).json({
     success: true,
     rides
+  });
+};
+
+// @desc    Get driver passenger manifest
+// @route   GET /api/rides/driver/manifest
+// @access  Private (Driver only)
+const getDriverManifest = async (req, res) => {
+  const manifest = await rideService.getDriverManifest(getActorId(req.user));
+  res.status(200).json({
+    success: true,
+    manifest
   });
 };
 
@@ -61,10 +76,34 @@ const getDriverRides = async (req, res) => {
 // @route   GET /api/rides/passenger/bookings
 // @access  Private (Passenger only)
 const getPassengerBookings = async (req, res) => {
-  const bookings = await rideService.getPassengerBookings(req.user.id);
+  const bookings = await rideService.getPassengerBookings(getActorId(req.user));
   res.status(200).json({
     success: true,
     bookings
+  });
+};
+
+// @desc    Start a ride trip (Driver only)
+// @route   PATCH /api/rides/:id/start
+// @access  Private (Driver only)
+const startRide = async (req, res) => {
+  const ride = await rideService.startRide(req.params.id, getActorId(req.user));
+  res.status(200).json({
+    success: true,
+    message: 'Trip started successfully',
+    ride
+  });
+};
+
+// @desc    Complete a ride trip (Driver only)
+// @route   PATCH /api/rides/:id/complete
+// @access  Private (Driver only)
+const completeRide = async (req, res) => {
+  const ride = await rideService.completeRide(req.params.id, getActorId(req.user));
+  res.status(200).json({
+    success: true,
+    message: 'Trip completed successfully',
+    ride
   });
 };
 
@@ -72,55 +111,7 @@ const getPassengerBookings = async (req, res) => {
 // @route   PATCH /api/rides/:id/cancel
 // @access  Private (Driver only)
 const cancelRide = async (req, res) => {
-  const ride = await Ride.findById(req.params.id);
-
-  if (!ride) {
-    throw new AppError('Ride pool not found', 404);
-  }
-
-  if (ride.driver.toString() !== req.user.id) {
-    throw new AppError('Not authorized to cancel this ride pool', 403);
-  }
-
-  ride.status = 'cancelled';
-  await ride.save();
-
-  const bookings = await Booking.find({ ride: ride._id, bookingStatus: 'active' });
-  for (const booking of bookings) {
-    booking.bookingStatus = 'cancelled';
-    booking.paymentStatus = 'refunded';
-    await booking.save();
-
-    const payment = await Payment.findOne({ booking: booking._id });
-    if (payment) {
-      payment.paymentStatus = 'refunded';
-      await payment.save();
-    }
-
-    await Notification.create({
-      user: booking.passenger,
-      userModel: 'User',
-      title: 'Ride Pool Cancelled',
-      message: `The ride pool from ${ride.pickupLocation} to ${ride.dropLocation} has been cancelled by the driver.`,
-      type: 'cancel'
-    });
-
-    await delCache(`passenger_dashboard_stats:${booking.passenger}`);
-  }
-
-  await Notification.create({
-    user: ride.driver,
-    userModel: 'Driver',
-    title: 'Ride Pool Cancelled',
-    message: `You have cancelled your ride pool from ${ride.pickupLocation} to ${ride.dropLocation}.`,
-    type: 'cancel'
-  });
-
-  await delCache(`ride:${req.params.id}`);
-  await delCache('active_rides_list');
-  await delCache('admin_dashboard_stats');
-  await delCache(`driver_dashboard_stats:${req.user.id}`);
-
+  const ride = await rideService.cancelRideByDriver(req.params.id, getActorId(req.user), req.body?.reason);
   res.status(200).json({
     success: true,
     message: 'Ride pool cancelled successfully',
@@ -128,81 +119,20 @@ const cancelRide = async (req, res) => {
   });
 };
 
-// @desc    Leave a ride pool
+// @desc    Leave a ride pool / cancel booking
 // @route   POST /api/rides/:id/leave
 // @access  Private (Passenger only)
 const leaveRide = async (req, res) => {
-  const identifier = req.params.id;
-
-  let booking = await Booking.findOne({
-    _id: mongoose.isValidObjectId(identifier) ? identifier : new mongoose.Types.ObjectId(),
-    passenger: req.user.id,
-    bookingStatus: 'active'
-  });
-
-  if (!booking) {
-    booking = await Booking.findOne({
-      ride: mongoose.isValidObjectId(identifier) ? identifier : new mongoose.Types.ObjectId(),
-      passenger: req.user.id,
-      bookingStatus: 'active'
-    });
-  }
-
-  if (!booking) {
-    throw new AppError('Active booking not found for this user', 404);
-  }
-
-  const rideId = booking.ride;
-  const ride = await Ride.findById(rideId);
-  if (!ride) {
-    throw new AppError('Ride pool not found', 404);
-  }
-
-  const updatedRide = await Ride.findOneAndUpdate(
-    { _id: rideId, passengers: req.user.id },
-    {
-      $inc: { availableSeats: 1 },
-      $pull: { passengers: req.user.id }
-    },
-    { new: true }
+  const { booking, ride } = await rideService.cancelBooking(
+    req.params.id,
+    getActorId(req.user),
+    req.body?.reason || 'Cancelled by passenger'
   );
-
-  booking.bookingStatus = 'cancelled';
-  booking.paymentStatus = 'refunded';
-  await booking.save();
-
-  const payment = await Payment.findOne({ booking: booking._id });
-  if (payment) {
-    payment.paymentStatus = 'refunded';
-    await payment.save();
-  }
-
-  await Notification.create({
-    user: req.user.id,
-    userModel: 'User',
-    title: 'Booking Cancelled',
-    message: `You have left the ride pool from ${ride.pickupLocation} to ${ride.dropLocation}.`,
-    type: 'cancel'
-  });
-
-  await Notification.create({
-    user: ride.driver,
-    userModel: 'Driver',
-    title: 'Passenger Left',
-    message: `A passenger has left your ride pool from ${ride.pickupLocation} to ${ride.dropLocation}.`,
-    type: 'cancel'
-  });
-
-  await delCache(`ride:${rideId}`);
-  await delCache('active_rides_list');
-  await delCache('admin_dashboard_stats');
-  await delCache(`passenger_dashboard_stats:${req.user.id}`);
-  await delCache(`driver_dashboard_stats:${ride.driver}`);
-
   res.status(200).json({
     success: true,
     message: 'Left ride pool successfully',
-    ride: updatedRide
+    booking,
+    ride
   });
 };
 
@@ -210,79 +140,15 @@ const leaveRide = async (req, res) => {
 // @route   POST /api/rides/:id/remove-passenger
 // @access  Private (Driver only)
 const removePassenger = async (req, res) => {
-  const rideId = req.params.id;
-  const { passengerId } = req.body;
-
+  const { passengerId, reason } = req.body;
   if (!passengerId) {
     throw new AppError('Passenger ID is required to remove passenger', 400);
   }
-
-  const ride = await Ride.findById(rideId);
-  if (!ride) {
-    throw new AppError('Ride pool not found', 404);
-  }
-
-  if (ride.driver.toString() !== req.user.id) {
-    throw new AppError('Not authorized to manage passengers for this ride pool', 403);
-  }
-
-  if (!ride.passengers.includes(passengerId)) {
-    throw new AppError('Passenger is not registered in this ride pool', 400);
-  }
-
-  const updatedRide = await Ride.findOneAndUpdate(
-    { _id: rideId, passengers: passengerId },
-    {
-      $inc: { availableSeats: 1 },
-      $pull: { passengers: passengerId }
-    },
-    { new: true }
-  );
-
-  const booking = await Booking.findOne({
-    ride: rideId,
-    passenger: passengerId,
-    bookingStatus: 'active'
-  });
-
-  if (booking) {
-    booking.bookingStatus = 'cancelled';
-    booking.paymentStatus = 'refunded';
-    await booking.save();
-
-    const payment = await Payment.findOne({ booking: booking._id });
-    if (payment) {
-      payment.paymentStatus = 'refunded';
-      await payment.save();
-    }
-  }
-
-  await Notification.create({
-    user: passengerId,
-    userModel: 'User',
-    title: 'Booking Cancelled by Driver',
-    message: `The driver has removed you from the ride pool from ${ride.pickupLocation} to ${ride.dropLocation}.`,
-    type: 'cancel'
-  });
-
-  await Notification.create({
-    user: ride.driver,
-    userModel: 'Driver',
-    title: 'Passenger Removed',
-    message: `You have removed a passenger from your ride pool from ${ride.pickupLocation} to ${ride.dropLocation}.`,
-    type: 'cancel'
-  });
-
-  await delCache(`ride:${rideId}`);
-  await delCache('active_rides_list');
-  await delCache('admin_dashboard_stats');
-  await delCache(`passenger_dashboard_stats:${passengerId}`);
-  await delCache(`driver_dashboard_stats:${ride.driver}`);
-
+  const ride = await rideService.removePassenger(req.params.id, getActorId(req.user), passengerId, reason);
   res.status(200).json({
     success: true,
     message: 'Passenger removed from ride pool successfully',
-    ride: updatedRide
+    ride
   });
 };
 
@@ -319,32 +185,18 @@ const searchRides = async (req, res) => {
   }
 
   const requiredSeats = Number(passengers) || 1;
-  filter.$or = [
-    { remainingSeats: { $gte: requiredSeats } },
-    { remainingSeats: { $exists: false }, availableSeats: { $gte: requiredSeats } }
-  ];
+  filter.availableSeats = { $gte: requiredSeats };
 
   if (minPrice || maxPrice) {
     const priceQuery = {};
     if (minPrice) priceQuery.$gte = Number(minPrice);
     if (maxPrice) priceQuery.$lte = Number(maxPrice);
-    
-    filter.$and = filter.$and || [];
-    filter.$and.push({
-      $or: [
-        { farePerSeat: priceQuery },
-        { farePerSeat: { $exists: false }, pricePerSeat: priceQuery }
-      ]
-    });
+    filter.pricePerSeat = priceQuery;
   }
 
   if (vehicleType) {
     const types = Array.isArray(vehicleType) ? vehicleType : vehicleType.split(',');
     filter.vehicleType = { $in: types.map(t => new RegExp(`^${t.trim()}$`, 'i')) };
-  }
-
-  if (rating) {
-    filter.driverRating = { $gte: Number(rating) };
   }
 
   if (verifiedOnly === 'true') {
@@ -364,9 +216,17 @@ const searchRides = async (req, res) => {
   }
 
   let rides = await Ride.find(filter)
-    .populate('driver', 'fullName phone vehicleName vehicleNumber isVerified')
+    .populate('driver', 'fullName vehicleName vehicleNumber isVerified verificationStatus averageRating reviewCount')
     .sort({ departureTime: 1 })
     .lean();
+
+  if (rating) {
+    const minRatingNum = Number(rating);
+    rides = rides.filter((ride) => {
+      const rRating = ride.driver?.averageRating ?? ride.driverRating;
+      return typeof rRating === 'number' && rRating >= minRatingNum;
+    });
+  }
 
   const timeToMinutes = (timeStr) => {
     if (!timeStr) return 0;
@@ -470,92 +330,53 @@ const getRideById = async (req, res) => {
   });
 };
 
-// @desc    Create a ride booking with seat customization
+// @desc    Create a ride booking with server-authoritative fare & atomic seat lock
 // @route   POST /api/bookings
 // @access  Private (Passenger only)
 const createBooking = async (req, res) => {
-  const { rideId, seatsBooked, totalFare } = req.body;
+  const { rideId, seatsBooked, meetingInstructions } = req.body;
   const seats = Number(seatsBooked) || 1;
-
-  const existingRide = await Ride.findById(rideId);
-  if (!existingRide) {
-    throw new AppError('Ride pool not found', 404);
-  }
-
-  if (existingRide.driver.toString() === req.user.id) {
-    throw new AppError('Drivers cannot book their own ride pools', 400);
-  }
-
-  const currentSeats = existingRide.remainingSeats !== undefined ? existingRide.remainingSeats : existingRide.availableSeats;
-  if (currentSeats < seats) {
-    throw new AppError('Not enough seats available on this ride', 400);
-  }
-
-  const updatedRide = await Ride.findOneAndUpdate(
-    {
-      _id: rideId,
-      availableSeats: { $gte: seats },
-      status: 'active'
-    },
-    {
-      $inc: { availableSeats: -seats, remainingSeats: -seats },
-      $push: { passengers: req.user.id }
-    },
-    { new: true }
+  const { ride, booking, payment } = await rideService.bookSeats(
+    rideId,
+    getActorId(req.user),
+    seats,
+    meetingInstructions || ''
   );
-
-  if (!updatedRide) {
-    throw new AppError('Failed to book ride. Available seats might have changed.', 400);
-  }
-
-  const booking = await Booking.create({
-    ride: rideId,
-    passenger: req.user.id,
-    driver: existingRide.driver,
-    seatsBooked: seats,
-    totalFare: totalFare || (existingRide.pricePerSeat * seats),
-    bookingStatus: 'active',
-    paymentStatus: 'paid'
-  });
-
-  const transactionId = `TXN-${new mongoose.Types.ObjectId().toString().toUpperCase()}`;
-  await Payment.create({
-    booking: booking._id,
-    passenger: req.user.id,
-    driver: existingRide.driver,
-    amount: totalFare || (existingRide.pricePerSeat * seats),
-    paymentMethod: 'wallet',
-    paymentStatus: 'completed',
-    transactionId
-  });
-
-  await Notification.create({
-    user: req.user.id,
-    userModel: 'User',
-    title: 'Ride Booked Successfully',
-    message: `Booked ${seats} seats from ${existingRide.pickupLocation} to ${existingRide.dropLocation}.`,
-    type: 'join'
-  });
-
-  await Notification.create({
-    user: existingRide.driver,
-    userModel: 'Driver',
-    title: 'New Ride Booking',
-    message: `A passenger has booked ${seats} seats on your ride from ${existingRide.pickupLocation} to ${existingRide.dropLocation}.`,
-    type: 'join'
-  });
-
-  await delCache(`ride:${rideId}`);
-  await delCache('active_rides_list');
-  await delCache('admin_dashboard_stats');
-  await delCache(`passenger_dashboard_stats:${req.user.id}`);
-  await delCache(`driver_dashboard_stats:${existingRide.driver}`);
 
   res.status(201).json({
     success: true,
-    message: 'Ride booked successfully',
+    message: 'Booking confirmed',
     booking,
-    ride: updatedRide
+    ride,
+    payment
+  });
+};
+
+// @desc    Get booking detail (Owner passenger, ride driver, or admin only)
+// @route   GET /api/bookings/:id
+// @access  Private
+const getBookingById = async (req, res) => {
+  const booking = await rideService.getBookingById(req.params.id, req.user);
+  res.status(200).json({
+    success: true,
+    booking
+  });
+};
+
+// @desc    Cancel booking by ID (Passenger owner)
+// @route   PATCH /api/bookings/:id/cancel | DELETE /api/bookings/:id
+// @access  Private (Passenger only)
+const cancelBookingById = async (req, res) => {
+  const { booking, ride } = await rideService.cancelBooking(
+    req.params.id,
+    getActorId(req.user),
+    req.body?.reason
+  );
+  res.status(200).json({
+    success: true,
+    message: 'Booking cancelled and seats restored',
+    booking,
+    ride
   });
 };
 
@@ -602,7 +423,7 @@ const getSavedRides = async (req, res) => {
   const user = await User.findById(req.user.id)
     .populate({
       path: 'savedRides',
-      populate: { path: 'driver', select: 'fullName phone vehicleName vehicleNumber verificationStatus isVerified' }
+      populate: { path: 'driver', select: 'fullName vehicleName vehicleNumber verificationStatus isVerified averageRating reviewCount' }
     })
     .lean();
 
@@ -672,7 +493,10 @@ module.exports = {
   getAllRides,
   joinRide,
   getDriverRides,
+  getDriverManifest,
   getPassengerBookings,
+  startRide,
+  completeRide,
   cancelRide,
   leaveRide,
   removePassenger,
@@ -681,6 +505,8 @@ module.exports = {
   getRidesWithinArea,
   getRideById,
   createBooking,
+  getBookingById,
+  cancelBookingById,
   saveRide,
   getSavedRides,
   getRecentSearches,

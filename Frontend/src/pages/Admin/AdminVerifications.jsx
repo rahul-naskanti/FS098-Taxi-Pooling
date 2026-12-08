@@ -274,6 +274,33 @@ function AdminVerifications() {
                     </div>
                   )}
 
+                  {Array.isArray(selectedDriver.verificationHistory) &&
+                    selectedDriver.verificationHistory.length > 0 && (
+                      <div className="space-y-1.5 border-t pt-3">
+                        <p className="text-xs font-semibold text-muted-foreground">
+                          Audit Trail ({selectedDriver.verificationHistory.length})
+                        </p>
+                        {selectedDriver.verificationHistory
+                          .slice()
+                          .reverse()
+                          .map((h, i) => (
+                            <div
+                              key={i}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-3 py-1.5 text-xs"
+                            >
+                              <span>
+                                <strong className="capitalize">{h.status}</strong> by{' '}
+                                {h.adminName || 'Admin'}
+                                {h.reason ? ` — ${h.reason}` : ''}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {h.timestamp ? new Date(h.timestamp).toLocaleString() : ''}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+
                   {activeTab === 'pending' && (
                     <div className="space-y-3 border-t pt-4">
                       <div className="space-y-1.5">

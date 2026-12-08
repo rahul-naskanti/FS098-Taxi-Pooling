@@ -1,25 +1,25 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { PlusCircle, Car, Inbox, Wallet, Users, Clock, Check, X } from 'lucide-react';
+import { PlusCircle, Car, Inbox, Wallet, Users, Clock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
 function DriverOverview({
   stats,
-  rideRequests,
-  handleAcceptRequest,
-  handleRejectRequest,
-  activeRides,
-  activities,
+  manifestEntries = [],
+  activeRides = [],
+  activities = [],
   setActiveTab,
   userName = 'Driver',
 }) {
+  const confirmedActive = manifestEntries.filter((m) => m.bookingStatus === 'active');
+
   const metrics = [
     { label: 'Active Pools', value: String(stats.activePools), icon: Car },
-    { label: 'Rides Shared', value: `${stats.ridesGiven} pools`, icon: Inbox },
-    { label: 'Monthly Earnings', value: `₹${stats.monthlyEarnings}`, icon: Wallet },
-    { label: 'Passengers Carried', value: String(stats.totalPassengers), icon: Users },
+    { label: 'Rides Published', value: `${stats.ridesGiven} pools`, icon: Inbox },
+    { label: 'Est. Completed Net', value: `₹${stats.estimatedNetEarnings ?? stats.monthlyEarnings}`, icon: Wallet },
+    { label: 'Passengers Booked', value: String(stats.totalPassengers), icon: Users },
   ];
 
   return (
@@ -28,7 +28,7 @@ function DriverOverview({
         <div>
           <h2 className="text-2xl font-bold">Welcome, {userName}</h2>
           <p className="text-sm text-muted-foreground">
-            Publish a pool or review incoming commuter requests.
+            Publish a pool or view your confirmed passenger manifest.
           </p>
         </div>
         <Button onClick={() => setActiveTab('createRide')}>
@@ -56,50 +56,32 @@ function DriverOverview({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">Pending Requests</CardTitle>
+            <CardTitle className="text-base">Confirmed Passenger Manifest</CardTitle>
             <Link to="/driver/requests" className="text-xs font-medium text-teal hover:underline">
-              Manage
+              Open Manifest
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
-            {rideRequests.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No pending requests right now.</p>
+            {confirmedActive.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No confirmed passengers yet.</p>
             ) : (
-              rideRequests.slice(0, 4).map((req) => (
+              confirmedActive.slice(0, 4).map((entry) => (
                 <div
-                  key={req.id}
+                  key={entry.bookingId}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"
                 >
                   <div>
                     <p className="font-semibold">
-                      {req.passengerName}{' '}
-                      {req.match && (
-                        <Badge variant="secondary" className="ml-1 text-[10px]">
-                          {req.match}% Match
-                        </Badge>
-                      )}
+                      {entry.passengerName}{' '}
+                      <Badge variant="outline" className="ml-1 font-mono text-[10px]">
+                        {entry.seatsBooked} {entry.seatsBooked === 1 ? 'seat' : 'seats'}
+                      </Badge>
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {req.pickup} → {req.dropoff}
+                      {entry.pickupLocation} → {entry.dropLocation} · {entry.departureTime}
                     </p>
                   </div>
-                  <div className="flex gap-1.5">
-                    <Button
-                      size="sm"
-                      onClick={() => handleAcceptRequest(req.id, req.rideId, req.passengerName)}
-                    >
-                      <Check className="mr-1 h-3.5 w-3.5" />
-                      Accept
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleRejectRequest(req.id, req.passengerName)}
-                    >
-                      <X className="mr-1 h-3.5 w-3.5" />
-                      Reject
-                    </Button>
-                  </div>
+                  <Badge variant="secondary">Est. ₹{entry.totalFare}</Badge>
                 </div>
               ))
             )}
@@ -110,13 +92,13 @@ function DriverOverview({
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">Active Pools</CardTitle>
             <Link to="/driver/active-rides" className="text-xs font-medium text-teal hover:underline">
-              View all
+              Manage trips
             </Link>
           </CardHeader>
           <CardContent className="space-y-3">
             {activeRides.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No active pools right now. Create a ride to begin matching passengers.
+                No active pools right now. Create a ride to start accepting instant bookings.
               </p>
             ) : (
               activeRides.slice(0, 4).map((r) => (
@@ -134,7 +116,7 @@ function DriverOverview({
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant="outline">
-                      {r.passengersCount} joined · {r.seats} left
+                      {r.bookedSeats ?? r.passengersCount} booked · {r.seats} left
                     </Badge>
                     <Badge variant="secondary">₹{r.price}</Badge>
                   </div>
@@ -147,21 +129,27 @@ function DriverOverview({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Recent Activity</CardTitle>
+          <CardTitle className="text-base">Recent Ride Activity</CardTitle>
         </CardHeader>
         <CardContent className="divide-y">
-          {activities.map((a) => (
-            <div
-              key={a.id}
-              className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
-            >
-              <p className="text-sm font-medium">{a.text}</p>
-              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                <Clock className="h-3.5 w-3.5" />
-                {a.time}
-              </span>
-            </div>
-          ))}
+          {activities.length === 0 ? (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              Publish your first ride pool to see recent trip updates here.
+            </p>
+          ) : (
+            activities.map((a) => (
+              <div
+                key={a.id}
+                className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
+              >
+                <p className="text-sm font-medium">{a.text}</p>
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3.5 w-3.5" />
+                  {a.time}
+                </span>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
     </div>

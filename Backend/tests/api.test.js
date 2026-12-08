@@ -1853,4 +1853,888 @@ describe('Sprint 2, 3, 4, 5, 6, 7, 8 & 9: Full Engineering Test Suite', () => {
     });
   });
 
+  describe('Section 10: Phase 1 Booking Lifecycle, Multi-Seat, Cancellation, IDOR & Revenue Separation Tests', () => {
+    const passengerId = '507f1f77bcf86cd799439111';
+    const outsiderId = '507f1f77bcf86cd799439112';
+    const driverId = '507f1f77bcf86cd799439122';
+    const adminId = '507f1f77bcf86cd799439199';
+    const rideId = '507f1f77bcf86cd799439133';
+    const bookingId = '507f1f77bcf86cd799439144';
+
+    const passengerToken = generateAccessToken(passengerId, 'passenger');
+    const outsiderToken = generateAccessToken(outsiderId, 'passenger');
+    const driverToken = generateAccessToken(driverId, 'driver');
+    const adminToken = generateAccessToken(adminId, 'admin');
+
+    it('59. POST /api/bookings computes totalFare strictly on the server (ignores tampered client totalFare) & marks payment simulated/pending', async () => {
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: passengerId, role: 'passenger', isActive: true }),
+      });
+
+      const futureDate = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().split('T')[0];
+      jest.spyOn(Ride, 'findById').mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: rideId,
+          driver: driverId,
+          pickupLocation: 'Ameerpet',
+          dropLocation: 'Hitech City',
+          departureDate: futureDate,
+          departureTime: '10:00 AM',
+          pricePerSeat: 120,
+          availableSeats: 4,
+          passengers: [],
+          status: 'active',
+        }),
+      });
+
+      jest.spyOn(Booking, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+
+      jest.spyOn(Ride, 'findOneAndUpdate').mockResolvedValue({
+        _id: rideId,
+        availableSeats: 2,
+        passengers: [passengerId],
+      });
+
+      const bookingCreateSpy = jest.spyOn(Booking, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: bookingId, ...d }))));
+      const paymentCreateSpy = jest.spyOn(Payment, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: 'pay-59', ...d }))));
+
+      try {
+        const res = await request(app)
+          .post('/api/bookings')
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({
+            rideId,
+            seatsBooked: 2,
+            totalFare: 1, // Attempted price tampering
+          });
+
+        expect(res.statusCode).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(bookingCreateSpy.mock.calls[0][0][0].seatsBooked).toBe(2);
+        expect(bookingCreateSpy.mock.calls[0][0][0].totalFare).toBe(240);
+        expect(bookingCreateSpy.mock.calls[0][0][0].paymentStatus).toBe('pending');
+        expect(paymentCreateSpy.mock.calls[0][0][0].isSimulated).toBe(true);
+        expect(paymentCreateSpy.mock.calls[0][0][0].amount).toBe(240);
+      } finally {
+        User.findById.mockRestore();
+        Ride.findById.mockRestore();
+        Booking.findOne.mockRestore();
+        Ride.findOneAndUpdate.mockRestore();
+        bookingCreateSpy.mockRestore();
+        paymentCreateSpy.mockRestore();
+      }
+    });
+
+    it('60. Concurrent POST /api/bookings for last remaining seat results in 1 confirmation and 1 failure', async () => {
+      const p1 = '507f1f77bcf86cd799439201';
+      const p2 = '507f1f77bcf86cd799439202';
+      const t1 = generateAccessToken(p1, 'passenger');
+      const t2 = generateAccessToken(p2, 'passenger');
+      let seatsLeft = 1;
+
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue({ _id: id, role: 'passenger', isActive: true }),
+      }));
+      jest.spyOn(Ride, 'findById').mockReturnValue({
+        lean: jest.fn().mockImplementation(() =>
+          Promise.resolve({
+            _id: rideId,
+            driver: driverId,
+            pickupLocation: 'Madhapur',
+            dropLocation: 'Gachibowli',
+            pricePerSeat: 100,
+            availableSeats: seatsLeft,
+            passengers: [],
+            status: 'active',
+          })
+        ),
+      });
+      jest.spyOn(Booking, 'findOne').mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      jest.spyOn(Ride, 'findOneAndUpdate').mockImplementation(() => {
+        if (seatsLeft >= 1) {
+          seatsLeft -= 1;
+          return Promise.resolve({ _id: rideId, availableSeats: seatsLeft });
+        }
+        return Promise.resolve(null);
+      });
+      jest.spyOn(Booking, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: 'b-conc', ...d }))));
+      jest.spyOn(Payment, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: 'p-conc', ...d }))));
+
+      try {
+        const [r1, r2] = await Promise.all([
+          request(app).post('/api/bookings').set('Authorization', `Bearer ${t1}`).send({ rideId, seatsBooked: 1 }),
+          request(app).post('/api/bookings').set('Authorization', `Bearer ${t2}`).send({ rideId, seatsBooked: 1 }),
+        ]);
+
+        expect([r1.statusCode, r2.statusCode].sort()).toEqual([201, 400]);
+        expect(seatsLeft).toBe(0);
+      } finally {
+        User.findById.mockRestore();
+        Ride.findById.mockRestore();
+        Booking.findOne.mockRestore();
+        Ride.findOneAndUpdate.mockRestore();
+        Booking.create.mockRestore();
+        Payment.create.mockRestore();
+      }
+    });
+
+    it('61. Cancelling a booking by ID restores exact seatsBooked once, notifies driver, and allows rebooking afterward', async () => {
+      const NotificationModel = require('../src/models/Notification');
+      let rideSeats = 2;
+      let ridePassengers = [passengerId];
+      let currentBookingStatus = 'active';
+
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: passengerId, role: 'passenger', isActive: true }),
+      });
+      jest.spyOn(Booking, 'findById').mockImplementation(() =>
+        Promise.resolve({
+          _id: bookingId,
+          ride: rideId,
+          passenger: passengerId,
+          driver: driverId,
+          seatsBooked: 2,
+          totalFare: 240,
+          bookingStatus: currentBookingStatus,
+        })
+      );
+      jest.spyOn(Ride, 'findById').mockImplementation(() => {
+        const rideDoc = {
+          _id: rideId,
+          driver: driverId,
+          pickupLocation: 'Ameerpet',
+          dropLocation: 'Hitech City',
+          pricePerSeat: 120,
+          availableSeats: rideSeats,
+          passengers: ridePassengers,
+          status: 'active',
+        };
+        return {
+          ...rideDoc,
+          lean: jest.fn().mockResolvedValue(rideDoc),
+          then: (cb) => Promise.resolve(rideDoc).then(cb),
+        };
+      });
+      jest.spyOn(Booking, 'findOneAndUpdate').mockImplementation((filter) => {
+        if (currentBookingStatus === 'active' && filter.bookingStatus === 'active') {
+          currentBookingStatus = 'cancelled';
+          return Promise.resolve({
+            _id: bookingId,
+            ride: rideId,
+            passenger: passengerId,
+            seatsBooked: 2,
+            bookingStatus: 'cancelled',
+            cancellationReason: 'Plans changed',
+          });
+        }
+        return Promise.resolve(null);
+      });
+      jest.spyOn(Ride, 'findOneAndUpdate').mockImplementation((filter, update) => {
+        if (filter.status && filter.status !== 'active') return Promise.resolve(null);
+        if (update.$inc?.availableSeats) rideSeats += update.$inc.availableSeats;
+        if (update.$pull?.passengers) ridePassengers = ridePassengers.filter((p) => p !== passengerId);
+        if (update.$addToSet?.passengers && !ridePassengers.includes(update.$addToSet.passengers)) {
+          ridePassengers.push(update.$addToSet.passengers);
+        }
+        return Promise.resolve({ _id: rideId, availableSeats: rideSeats, passengers: ridePassengers });
+      });
+      jest.spyOn(Payment, 'updateMany').mockResolvedValue({ modifiedCount: 1 });
+      const notifSpy = jest.spyOn(NotificationModel, 'insertMany').mockResolvedValue([]);
+
+      try {
+        const cancelRes = await request(app)
+          .patch(`/api/bookings/${bookingId}/cancel`)
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ reason: 'Plans changed' });
+
+        expect(cancelRes.statusCode).toBe(200);
+        expect(rideSeats).toBe(4);
+        expect(ridePassengers).not.toContain(passengerId);
+        expect(notifSpy).toHaveBeenCalled();
+
+        // Second cancel attempt must not double-restore seats
+        const secondCancelRes = await request(app)
+          .patch(`/api/bookings/${bookingId}/cancel`)
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ reason: 'Duplicate cancel' });
+        expect(secondCancelRes.statusCode).toBe(400);
+        expect(rideSeats).toBe(4);
+
+        // Rebooking after cancellation succeeds
+        jest.spyOn(Booking, 'findOne').mockReturnValue({ lean: jest.fn().mockResolvedValue(null) });
+        jest.spyOn(Booking, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: 'rebook-1', ...d }))));
+        jest.spyOn(Payment, 'create').mockImplementation((docs) => Promise.resolve(docs.map((d) => ({ _id: 'pay-rebook', ...d }))));
+
+        const rebookRes = await request(app)
+          .post('/api/bookings')
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ rideId, seatsBooked: 1 });
+        expect(rebookRes.statusCode).toBe(201);
+        expect(rideSeats).toBe(3);
+
+        Booking.findOne.mockRestore();
+        Booking.create.mockRestore();
+        Payment.create.mockRestore();
+      } finally {
+        User.findById.mockRestore();
+        Booking.findById.mockRestore();
+        Ride.findById.mockRestore();
+        Booking.findOneAndUpdate.mockRestore();
+        Ride.findOneAndUpdate.mockRestore();
+        Payment.updateMany.mockRestore();
+        notifSpy.mockRestore();
+      }
+    });
+
+    it('62. GET /api/bookings/:id blocks unrelated users (403) while allowing owner passenger with contact & ticket ref', async () => {
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue({ _id: id, role: 'passenger', isActive: true }),
+      }));
+      const populatedBooking = {
+        _id: bookingId,
+        bookingReference: 'TP-999AAA',
+        ride: {
+          _id: rideId,
+          pickupLocation: 'Ameerpet',
+          dropLocation: 'Hitech City',
+          departureDate: '2026-12-20',
+          departureTime: '09:00 AM',
+          vehicleType: 'Sedan',
+          status: 'active',
+        },
+        passenger: { _id: passengerId, fullName: 'Alice', phone: '9000000001' },
+        driver: {
+          _id: driverId,
+          fullName: 'Driver Bob',
+          phone: '9000000002',
+          vehicleName: 'Swift Dzire',
+          vehicleNumber: 'TS09AB1234',
+        },
+        seatsBooked: 2,
+        farePerSeat: 100,
+        totalFare: 200,
+        bookingStatus: 'active',
+        paymentStatus: 'pending',
+      };
+      const chain = {
+        populate: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue(populatedBooking),
+      };
+      jest.spyOn(Booking, 'findById').mockReturnValue(chain);
+
+      try {
+        const outsiderRes = await request(app)
+          .get(`/api/bookings/${bookingId}`)
+          .set('Authorization', `Bearer ${outsiderToken}`);
+        expect(outsiderRes.statusCode).toBe(403);
+
+        const ownerRes = await request(app)
+          .get(`/api/bookings/${bookingId}`)
+          .set('Authorization', `Bearer ${passengerToken}`);
+        expect(ownerRes.statusCode).toBe(200);
+        expect(ownerRes.body.booking.bookingReference).toBe('TP-999AAA');
+        expect(ownerRes.body.booking.driver.phone).toBe('9000000002');
+      } finally {
+        User.findById.mockRestore();
+        Booking.findById.mockRestore();
+      }
+    });
+
+    it('63. Driver trip lifecycle transitions (start -> complete) and cancellation requires reason', async () => {
+      const NotificationModel = require('../src/models/Notification');
+      const rideObj = {
+        _id: rideId,
+        driver: driverId,
+        pickupLocation: 'Ameerpet',
+        dropLocation: 'Hitech City',
+        status: 'active',
+        statusHistory: [],
+        save: jest.fn().mockResolvedValue(true),
+      };
+      const activeBookingDoc = {
+        _id: bookingId,
+        passenger: passengerId,
+        bookingStatus: 'active',
+        statusHistory: [],
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      jest.spyOn(Driver, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: driverId, role: 'driver', isActive: true, isVerified: true }),
+      });
+      jest.spyOn(Ride, 'findById').mockResolvedValue(rideObj);
+      jest.spyOn(Booking, 'find').mockResolvedValue([activeBookingDoc]);
+      jest.spyOn(NotificationModel, 'insertMany').mockResolvedValue([]);
+
+      try {
+        // Start Trip
+        const startRes = await request(app)
+          .patch(`/api/rides/${rideId}/start`)
+          .set('Authorization', `Bearer ${driverToken}`);
+        expect(startRes.statusCode).toBe(200);
+        expect(rideObj.status).toBe('in_progress');
+
+        // Complete Trip
+        const completeRes = await request(app)
+          .patch(`/api/rides/${rideId}/complete`)
+          .set('Authorization', `Bearer ${driverToken}`);
+        expect(completeRes.statusCode).toBe(200);
+        expect(rideObj.status).toBe('completed');
+        expect(activeBookingDoc.bookingStatus).toBe('completed');
+
+        // Starting a completed trip fails
+        const badStart = await request(app)
+          .patch(`/api/rides/${rideId}/start`)
+          .set('Authorization', `Bearer ${driverToken}`);
+        expect(badStart.statusCode).toBe(400);
+
+        // Cancel without reason rejected by Zod
+        const badCancel = await request(app)
+          .patch(`/api/rides/${rideId}/cancel`)
+          .set('Authorization', `Bearer ${driverToken}`)
+          .send({});
+        expect(badCancel.statusCode).toBe(400);
+      } finally {
+        Driver.findById.mockRestore();
+        Ride.findById.mockRestore();
+        Booking.find.mockRestore();
+        NotificationModel.insertMany.mockRestore();
+      }
+    });
+
+    it('64. Admin verification audit + Revenue endpoint separates estimated fares from settled totals (excluding simulated & refunded)', async () => {
+      const NotificationModel = require('../src/models/Notification');
+      const driverProfileDoc = {
+        _id: driverId,
+        fullName: 'Driver Audit',
+        verificationStatus: 'pending',
+        isVerified: false,
+        rejectionReason: '',
+        verificationHistory: [],
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: adminId, fullName: 'Super Admin', role: 'admin', isActive: true }),
+      });
+      jest.spyOn(Driver, 'findById').mockResolvedValue(driverProfileDoc);
+      jest.spyOn(NotificationModel, 'insertMany').mockResolvedValue([]);
+
+      jest.spyOn(Payment, 'find').mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]), // zero real non-simulated payments
+        }),
+      });
+      jest.spyOn(Payment, 'countDocuments').mockResolvedValue(2); // 2 simulated/refunded excluded
+      jest.spyOn(Booking, 'find').mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue([
+              {
+                _id: bookingId,
+                driver: { _id: driverId, fullName: 'Driver Audit' },
+                ride: { status: 'completed', pricePerSeat: 100 },
+                bookingStatus: 'completed',
+                totalFare: 200,
+              },
+            ]),
+          }),
+        }),
+      });
+      jest.spyOn(Ride, 'countDocuments').mockResolvedValue(1);
+      jest.spyOn(Ride, 'find').mockReturnValue({
+        lean: jest.fn().mockResolvedValue([{ pricePerSeat: 100, passengers: [passengerId] }]),
+      });
+      jest.spyOn(Payment, 'aggregate').mockResolvedValue([]);
+      jest.spyOn(Booking, 'aggregate').mockResolvedValue([]);
+
+      try {
+        const verifyRes = await request(app)
+          .patch(`/api/admin/drivers/${driverId}/verify`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ status: 'rejected', rejectionReason: 'Blurry license photo' });
+
+        expect(verifyRes.statusCode).toBe(200);
+        expect(driverProfileDoc.verificationStatus).toBe('rejected');
+        expect(driverProfileDoc.isVerified).toBe(false);
+        expect(driverProfileDoc.verificationHistory[0]).toEqual(
+          expect.objectContaining({
+            status: 'rejected',
+            reason: 'Blurry license photo',
+            adminName: 'Super Admin',
+          })
+        );
+
+        const revRes = await request(app)
+          .get('/api/admin/revenue')
+          .set('Authorization', `Bearer ${adminToken}`);
+        expect(revRes.statusCode).toBe(200);
+        expect(revRes.body.totalRevenue).toBe(0);
+        expect(revRes.body.totalCollectedPayment).toBe(0);
+        expect(revRes.body.totalSettledPayout).toBe(0);
+        expect(revRes.body.estimatedGrossFare).toBe(200);
+        expect(revRes.body.estimatedCommission).toBe(20);
+        expect(revRes.body.estimatedDriverPayout).toBe(180);
+        expect(revRes.body.excludedSimulatedOrRefundedCount).toBe(2);
+      } finally {
+        User.findById.mockRestore();
+        Driver.findById.mockRestore();
+        NotificationModel.insertMany.mockRestore();
+        Payment.find.mockRestore();
+        Payment.countDocuments.mockRestore();
+        Booking.find.mockRestore();
+        Ride.countDocuments.mockRestore();
+        Ride.find.mockRestore();
+        Payment.aggregate.mockRestore();
+        Booking.aggregate.mockRestore();
+      }
+    });
+  });
+
+  describe('Section 11: Phase 2 Notifications, Reviews, Problem Reports & Cross-Role Verification', () => {
+    const passengerId = '507f1f77bcf86cd799439301';
+    const outsiderId = '507f1f77bcf86cd799439302';
+    const driverId = '507f1f77bcf86cd799439303';
+    const adminId = '507f1f77bcf86cd799439399';
+    const rideId = '507f1f77bcf86cd799439311';
+    const bookingId = '507f1f77bcf86cd799439312';
+    const reportId = '507f1f77bcf86cd799439313';
+    const notifId = '507f1f77bcf86cd799439314';
+
+    const passengerToken = generateAccessToken(passengerId, 'passenger');
+    const outsiderToken = generateAccessToken(outsiderId, 'passenger');
+    const driverToken = generateAccessToken(driverId, 'driver');
+    const adminToken = generateAccessToken(adminId, 'admin');
+
+    it('65. Cross-role consistency: Driver manifest and Admin ledger reflect exact same booking record', async () => {
+      const bookingRecord = {
+        _id: bookingId,
+        bookingReference: 'TP-SYNC01',
+        ride: {
+          _id: rideId,
+          pickupLocation: 'Secunderabad',
+          dropLocation: 'Gachibowli',
+          departureDate: '2026-12-25',
+          departureTime: '08:30 AM',
+          status: 'active',
+          availableSeats: 2,
+          pricePerSeat: 150,
+        },
+        passenger: { _id: passengerId, fullName: 'Priya P', phone: '9888877777', email: 'priya@test.com', company: 'TechCo' },
+        seatsBooked: 2,
+        farePerSeat: 150,
+        totalFare: 300,
+        bookingStatus: 'active',
+        paymentStatus: 'pending',
+        bookedAt: new Date(),
+      };
+
+      jest.spyOn(Driver, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: driverId, role: 'driver', isActive: true, isVerified: true }),
+      });
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: adminId, role: 'admin', isActive: true }),
+      });
+
+      // Mock Booking.find for driver manifest & admin ledger
+      jest.spyOn(Booking, 'find').mockImplementation(() => ({
+        populate: jest.fn().mockImplementation(() => ({
+          populate: jest.fn().mockImplementation(() => ({
+            sort: jest.fn().mockReturnValue({
+              lean: jest.fn().mockResolvedValue([bookingRecord]),
+            }),
+          })),
+          sort: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue([
+              {
+                ...bookingRecord,
+                ride: rideId,
+              },
+            ]),
+          }),
+        })),
+      }));
+
+      jest.spyOn(Ride, 'countDocuments').mockResolvedValue(1);
+      jest.spyOn(Ride, 'find').mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          sort: jest.fn().mockReturnValue({
+            skip: jest.fn().mockReturnValue({
+              limit: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue([
+                  {
+                    _id: rideId,
+                    driver: { _id: driverId, fullName: 'Driver One', vehicleName: 'Swift', vehicleNumber: 'TS01AA1111' },
+                    pickupLocation: 'Secunderabad',
+                    dropLocation: 'Gachibowli',
+                    departureDate: '2026-12-25',
+                    departureTime: '08:30 AM',
+                    availableSeats: 2,
+                    pricePerSeat: 150,
+                    status: 'active',
+                  },
+                ]),
+              }),
+            }),
+          }),
+        }),
+      });
+      jest.spyOn(Payment, 'find').mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+
+      try {
+        const manifestRes = await request(app)
+          .get('/api/rides/driver/manifest')
+          .set('Authorization', `Bearer ${driverToken}`);
+        expect(manifestRes.statusCode).toBe(200);
+        expect(manifestRes.body.manifest[0].bookingReference).toBe('TP-SYNC01');
+        expect(manifestRes.body.manifest[0].seatsBooked).toBe(2);
+        expect(manifestRes.body.manifest[0].totalFare).toBe(300);
+
+        const ledgerRes = await request(app)
+          .get('/api/admin/rides')
+          .set('Authorization', `Bearer ${adminToken}`);
+        expect(ledgerRes.statusCode).toBe(200);
+        expect(ledgerRes.body.rides[0].bookedSeats).toBe(2);
+        expect(ledgerRes.body.rides[0].estimatedGrossFare).toBe(300);
+        expect(ledgerRes.body.rides[0].collectedPayment).toBe(0);
+        expect(ledgerRes.body.rides[0].linkedBookings[0].bookingReference).toBe('TP-SYNC01');
+      } finally {
+        Driver.findById.mockRestore();
+        User.findById.mockRestore();
+        Booking.find.mockRestore();
+        Ride.countDocuments.mockRestore();
+        Ride.find.mockRestore();
+        Payment.find.mockRestore();
+      }
+    });
+
+    it('66. Notification inbox returns unread state, marks read, and blocks reading another user notification', async () => {
+      const NotificationModel = require('../src/models/Notification');
+
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue({ _id: id, role: 'passenger', isActive: true }),
+      }));
+
+      jest.spyOn(NotificationModel, 'find').mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          limit: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue([
+              { _id: notifId, user: passengerId, title: 'Booking Confirmed', message: 'Test', isRead: false, link: '/passenger/bookings' },
+            ]),
+          }),
+        }),
+      });
+
+      const notifDoc = {
+        _id: notifId,
+        user: passengerId,
+        isRead: false,
+        save: jest.fn().mockResolvedValue(true),
+      };
+      jest.spyOn(NotificationModel, 'findById').mockResolvedValue(notifDoc);
+
+      try {
+        const listRes = await request(app)
+          .get('/api/notifications')
+          .set('Authorization', `Bearer ${passengerToken}`);
+        expect(listRes.statusCode).toBe(200);
+        expect(listRes.body.unreadCount).toBe(1);
+        expect(listRes.body.notifications[0].link).toBe('/passenger/bookings');
+
+        const outsiderRead = await request(app)
+          .patch(`/api/notifications/${notifId}/read`)
+          .set('Authorization', `Bearer ${outsiderToken}`);
+        expect(outsiderRead.statusCode).toBe(403);
+
+        const ownerRead = await request(app)
+          .patch(`/api/notifications/${notifId}/read`)
+          .set('Authorization', `Bearer ${passengerToken}`);
+        expect(ownerRead.statusCode).toBe(200);
+        expect(notifDoc.isRead).toBe(true);
+      } finally {
+        User.findById.mockRestore();
+        NotificationModel.find.mockRestore();
+        NotificationModel.findById.mockRestore();
+      }
+    });
+
+    it('67. Reviews: Only completed booking owner can review once; outsider blocked (403); unrated state returned for new driver', async () => {
+      const ReviewModel = require('../src/models/Review');
+      const NotificationModel = require('../src/models/Notification');
+
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue({ _id: id, role: 'passenger', isActive: true }),
+      }));
+
+      jest.spyOn(Booking, 'findById').mockResolvedValue({
+        _id: bookingId,
+        ride: rideId,
+        passenger: passengerId,
+        driver: driverId,
+        bookingStatus: 'completed',
+      });
+      jest.spyOn(ReviewModel, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(ReviewModel, 'create').mockResolvedValue({
+        _id: 'rev-1',
+        booking: bookingId,
+        ride: rideId,
+        passenger: passengerId,
+        driver: driverId,
+        rating: 4,
+        review: 'Smooth trip',
+      });
+      jest.spyOn(ReviewModel, 'find')
+        .mockReturnValueOnce({
+          select: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue([{ rating: 4 }]),
+          }),
+        })
+        // Empty review list for unrated new driver check
+        .mockReturnValueOnce({
+          populate: jest.fn().mockReturnValue({
+            sort: jest.fn().mockReturnValue({
+              lean: jest.fn().mockResolvedValue([]),
+            }),
+          }),
+        });
+      jest.spyOn(Driver, 'findByIdAndUpdate').mockResolvedValue({});
+      jest.spyOn(Ride, 'updateMany').mockResolvedValue({});
+      jest.spyOn(NotificationModel, 'insertMany').mockResolvedValue([]);
+
+      try {
+        // Outsider cannot submit review on someone else's booking
+        const outsiderReview = await request(app)
+          .post('/api/reviews')
+          .set('Authorization', `Bearer ${outsiderToken}`)
+          .send({ bookingId, rating: 5, review: 'Fake review' });
+        expect(outsiderReview.statusCode).toBe(403);
+
+        // Owner submits review on completed booking
+        const validReview = await request(app)
+          .post('/api/reviews')
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ bookingId, rating: 4, review: 'Smooth trip' });
+        expect(validReview.statusCode).toBe(201);
+        expect(validReview.body.driverRating).toEqual({ averageRating: 4, reviewCount: 1 });
+
+        // Second review on same booking rejected
+        ReviewModel.findOne.mockResolvedValueOnce({ _id: 'rev-1' });
+        const dupReview = await request(app)
+          .post('/api/reviews')
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ bookingId, rating: 5, review: 'Duplicate' });
+        expect(dupReview.statusCode).toBe(400);
+
+        // Unrated state for new driver
+        const unratedRes = await request(app)
+          .get(`/api/reviews/driver/${driverId}`)
+          .set('Authorization', `Bearer ${passengerToken}`);
+        expect(unratedRes.statusCode).toBe(200);
+        expect(unratedRes.body.averageRating).toBeNull();
+        expect(unratedRes.body.reviewCount).toBe(0);
+      } finally {
+        User.findById.mockRestore();
+        Booking.findById.mockRestore();
+        ReviewModel.findOne.mockRestore();
+        ReviewModel.create.mockRestore();
+        ReviewModel.find.mockRestore();
+        Driver.findByIdAndUpdate.mockRestore();
+        Ride.updateMany.mockRestore();
+        NotificationModel.insertMany.mockRestore();
+      }
+    });
+
+    it('68. Problem Reports: Participant creates private report; outsider blocked (403); Admin resolves and notifies reporter', async () => {
+      const ReportModel = require('../src/models/Report');
+      const NotificationModel = require('../src/models/Notification');
+
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue({
+          _id: id,
+          fullName: id === adminId ? 'Admin Lead' : 'Commuter',
+          role: id === adminId ? 'admin' : 'passenger',
+          isActive: true,
+        }),
+      }));
+
+      jest.spyOn(Booking, 'findById').mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: bookingId,
+          ride: rideId,
+          passenger: passengerId,
+          driver: driverId,
+        }),
+      });
+
+      const createdReportDoc = {
+        _id: reportId,
+        reporter: passengerId,
+        reporterModel: 'User',
+        reporterRole: 'passenger',
+        ride: rideId,
+        booking: bookingId,
+        category: 'safety',
+        description: 'Driver took an unscheduled detour without informing riders.',
+        status: 'open',
+        statusHistory: [],
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      jest.spyOn(ReportModel, 'create').mockResolvedValue(createdReportDoc);
+      jest.spyOn(ReportModel, 'findById')
+        .mockReturnValueOnce({
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockReturnValue({
+              populate: jest.fn().mockReturnValue({
+                lean: jest.fn().mockResolvedValue(createdReportDoc),
+              }),
+            }),
+          }),
+        })
+        .mockResolvedValueOnce(createdReportDoc);
+      jest.spyOn(NotificationModel, 'insertMany').mockResolvedValue([]);
+
+      try {
+        // Outsider cannot submit report on another passenger's booking
+        const outsiderCreate = await request(app)
+          .post('/api/reports')
+          .set('Authorization', `Bearer ${outsiderToken}`)
+          .send({
+            bookingId,
+            category: 'safety',
+            description: 'Unauthorized outsider trying to report this booking.',
+          });
+        expect(outsiderCreate.statusCode).toBe(403);
+
+        // Authorized participant submits report
+        const ownerCreate = await request(app)
+          .post('/api/reports')
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({
+            bookingId,
+            category: 'safety',
+            description: 'Driver took an unscheduled detour without informing riders.',
+          });
+        expect(ownerCreate.statusCode).toBe(201);
+
+        // Outsider cannot read private report
+        const outsiderView = await request(app)
+          .get(`/api/reports/${reportId}`)
+          .set('Authorization', `Bearer ${outsiderToken}`);
+        expect(outsiderView.statusCode).toBe(403);
+
+        // Admin updates report status, assignment, and resolution notes
+        const adminUpdate = await request(app)
+          .patch(`/api/reports/${reportId}/admin`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({
+            status: 'resolved',
+            assignedTo: 'Safety Team',
+            resolutionNotes: 'Reviewed route log and cautioned driver.',
+          });
+        expect(adminUpdate.statusCode).toBe(200);
+        expect(createdReportDoc.status).toBe('resolved');
+        expect(createdReportDoc.assignedTo).toBe('Safety Team');
+        expect(createdReportDoc.resolutionNotes).toBe('Reviewed route log and cautioned driver.');
+      } finally {
+        User.findById.mockRestore();
+        Booking.findById.mockRestore();
+        ReportModel.create.mockRestore();
+        ReportModel.findById.mockRestore();
+        NotificationModel.insertMany.mockRestore();
+      }
+    });
+
+    it('69. Atomic cancellation compensating rollback leaves booking active when ride seat restoration fails', async () => {
+      let currentBookingStatus = 'active';
+      const initialSeats = 2;
+
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: passengerId, role: 'passenger', isActive: true }),
+      });
+      jest.spyOn(Booking, 'findById').mockResolvedValue({
+        _id: bookingId,
+        ride: rideId,
+        passenger: passengerId,
+        driver: driverId,
+        seatsBooked: 2,
+        bookingStatus: currentBookingStatus,
+        paymentStatus: 'pending',
+      });
+      jest.spyOn(Ride, 'findById').mockResolvedValue({
+        _id: rideId,
+        driver: driverId,
+        availableSeats: initialSeats,
+        status: 'active',
+      });
+      jest.spyOn(Booking, 'findOneAndUpdate').mockImplementation((filter, update) => {
+        if (filter.bookingStatus === 'active' && update.$set?.bookingStatus === 'cancelled') {
+          currentBookingStatus = 'cancelled';
+          return Promise.resolve({
+            _id: bookingId,
+            ride: rideId,
+            passenger: passengerId,
+            seatsBooked: 2,
+            bookingStatus: 'cancelled',
+          });
+        }
+        if (filter.bookingStatus === 'cancelled' && update.$set?.bookingStatus === 'active') {
+          currentBookingStatus = 'active';
+          return Promise.resolve({ _id: bookingId, bookingStatus: 'active' });
+        }
+        return Promise.resolve(null);
+      });
+      // Simulate ride concurrently becoming non-active so seat restoration returns null
+      jest.spyOn(Ride, 'findOneAndUpdate').mockResolvedValue(null);
+
+      try {
+        const res = await request(app)
+          .patch(`/api/bookings/${bookingId}/cancel`)
+          .set('Authorization', `Bearer ${passengerToken}`)
+          .send({ reason: 'Concurrent start race check' });
+
+        expect(res.statusCode).toBe(400);
+        // Compensating rollback restored booking back to active!
+        expect(currentBookingStatus).toBe('active');
+      } finally {
+        User.findById.mockRestore();
+        Booking.findById.mockRestore();
+        Ride.findById.mockRestore();
+        Booking.findOneAndUpdate.mockRestore();
+        Ride.findOneAndUpdate.mockRestore();
+      }
+    });
+
+    it('70. Timezone-safe computeDepartureAt resolves identical UTC instants regardless of server TZ & rejects past UTC rides', async () => {
+      const { computeDepartureAt } = require('../src/utils/dateTime');
+      const prevTz = process.env.TZ;
+
+      process.env.TZ = 'UTC';
+      const utcCalculated = computeDepartureAt({
+        departureDate: '2026-12-25',
+        departureTime: '09:30 AM',
+        timezoneOffsetMinutes: -330, // IST
+      });
+
+      process.env.TZ = 'America/New_York';
+      const nyCalculated = computeDepartureAt({
+        departureDate: '2026-12-25',
+        departureTime: '09:30 AM',
+        timezoneOffsetMinutes: -330,
+      });
+
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+
+      expect(utcCalculated.toISOString()).toBe('2026-12-25T04:00:00.000Z');
+      expect(nyCalculated.toISOString()).toBe(utcCalculated.toISOString());
+    });
+  });
+
 });

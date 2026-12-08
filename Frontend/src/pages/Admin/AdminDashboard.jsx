@@ -6,9 +6,9 @@ import {
   ShieldAlert,
   IndianRupee,
   Route as RouteIcon,
-  History,
   CheckCircle2,
-  Database,
+  BarChart3,
+  ArrowRight,
 } from 'lucide-react';
 import {
   BarChart,
@@ -20,7 +20,6 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -33,10 +32,14 @@ function AdminDashboard() {
     totalDrivers: 0,
     verifiedDrivers: 0,
     pendingVerifications: 0,
+    rejectedVerifications: 0,
     activeRides: 0,
+    inProgressRides: 0,
     completedRides: 0,
     totalBookings: 0,
     platformRevenue: 0,
+    estimatedGrossFare: 0,
+    estimatedCommission: 0,
   });
 
   const [charts, setCharts] = useState({
@@ -72,14 +75,6 @@ function AdminDashboard() {
     fetchDashboardData();
   }, []);
 
-  const triggerConsoleAction = (actionName) => {
-    toast.info(`Executing: ${actionName}...`);
-    setTimeout(() => {
-      toast.success(`${actionName} completed.`);
-      fetchDashboardData();
-    }, 800);
-  };
-
   if (isLoading) {
     return (
       <div className="flex min-h-[360px] items-center justify-center">
@@ -97,28 +92,26 @@ function AdminDashboard() {
   const metricCards = [
     {
       label: 'Total Commuters',
-      value: String(Math.max(0, stats.totalUsers - stats.totalDrivers)),
+      value: String(stats.totalUsers),
       sub: 'Registered passengers',
       icon: Users,
     },
     {
       label: 'Total Drivers',
       value: String(stats.totalDrivers),
-      sub: `${stats.verifiedDrivers} verified (${
-        stats.totalDrivers > 0 ? Math.round((stats.verifiedDrivers / stats.totalDrivers) * 100) : 0
-      }%)`,
+      sub: `${stats.verifiedDrivers} verified · ${stats.pendingVerifications} pending`,
       icon: Car,
     },
     {
       label: 'Active Ride Pools',
       value: String(stats.activeRides),
-      sub: `${stats.completedRides} completed commutes`,
+      sub: `${stats.completedRides} completed · ${stats.totalBookings} bookings`,
       icon: RouteIcon,
     },
     {
-      label: 'Platform Revenue',
+      label: 'Settled Commission',
       value: `₹${stats.platformRevenue}`,
-      sub: '10% commission on rides',
+      sub: `Est. 10% fee from bookings: ₹${stats.estimatedCommission || 0}`,
       icon: IndianRupee,
     },
   ];
@@ -163,15 +156,15 @@ function AdminDashboard() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Weekly Commission Revenue (₹)</CardTitle>
+            <CardTitle className="text-base">Weekly Estimated Commission from Bookings (₹)</CardTitle>
           </CardHeader>
           <CardContent className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={charts.weeklyRevenue}>
                 <XAxis dataKey="day" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip formatter={(value) => [`₹${value}`, 'Revenue']} />
-                <Bar dataKey="amount" fill="var(--color-chart-1)" radius={[6, 6, 0, 0]} />
+                <Tooltip formatter={(value) => [`₹${value}`, 'Est. Commission']} />
+                <Bar dataKey="estimatedCommission" fill="var(--color-chart-1)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -179,7 +172,7 @@ function AdminDashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Weekly Pools & Matches</CardTitle>
+            <CardTitle className="text-base">Weekly Pools & Instant Bookings</CardTitle>
           </CardHeader>
           <CardContent className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -190,7 +183,7 @@ function AdminDashboard() {
                 <Line
                   type="monotone"
                   dataKey="bookings"
-                  name="Matches"
+                  name="Bookings"
                   stroke="var(--color-chart-2)"
                   strokeWidth={2.5}
                 />
@@ -240,8 +233,8 @@ function AdminDashboard() {
                       act.verificationStatus === 'verified'
                         ? 'secondary'
                         : act.verificationStatus === 'rejected'
-                        ? 'destructive'
-                        : 'default'
+                          ? 'destructive'
+                          : 'default'
                     }
                     className="capitalize"
                   >
@@ -255,32 +248,55 @@ function AdminDashboard() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">System Console Actions</CardTitle>
+            <CardTitle className="text-base">Admin Work Queues</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full justify-between"
-              onClick={() => triggerConsoleAction('Flush Session Cache')}
-            >
-              <span>Flush Session Cache</span>
-              <History className="h-4 w-4 text-muted-foreground" />
-            </Button>
             <Button asChild variant="outline" className="w-full justify-between">
               <Link to="/admin/verifications">
-                <span>Verify Driver Licenses</span>
-                <CheckCircle2 className="h-4 w-4 text-teal" />
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-teal" />
+                  Driver Verifications
+                </span>
+                <Badge variant={stats.pendingVerifications > 0 ? 'default' : 'secondary'}>
+                  {stats.pendingVerifications} pending
+                </Badge>
               </Link>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full justify-between text-destructive hover:text-destructive"
-              onClick={() => triggerConsoleAction('Refresh Database Connection')}
-            >
-              <span>Refresh Database Link</span>
-              <Database className="h-4 w-4" />
+            <Button asChild variant="outline" className="w-full justify-between">
+              <Link to="/admin/rides">
+                <span className="flex items-center gap-2">
+                  <RouteIcon className="h-4 w-4 text-primary" />
+                  Ride Pools Ledger
+                </span>
+                <Badge variant="secondary">{stats.activeRides} active</Badge>
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full justify-between">
+              <Link to="/admin/revenue">
+                <span className="flex items-center gap-2">
+                  <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                  Revenue & Payouts
+                </span>
+                <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full justify-between">
+              <Link to="/admin/reports">
+                <span className="flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-muted-foreground" />
+                  Support Reports Queue
+                </span>
+                <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full justify-between">
+              <Link to="/admin/drivers">
+                <span className="flex items-center gap-2">
+                  <Car className="h-4 w-4 text-muted-foreground" />
+                  Manage Drivers
+                </span>
+                <span className="text-xs text-muted-foreground">{stats.totalDrivers}</span>
+              </Link>
             </Button>
           </CardContent>
         </Card>

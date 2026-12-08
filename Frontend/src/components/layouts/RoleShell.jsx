@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -18,6 +18,9 @@ import {
   Menu,
   LogOut,
   ChevronDown,
+  Bell,
+  CheckCheck,
+  Flag,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Logo } from '@/components/common/Logo';
+import { notificationService } from '@/services/notificationService';
 
 const NAV_BY_ROLE = {
   passenger: [
@@ -44,7 +48,7 @@ const NAV_BY_ROLE = {
     { label: 'Dashboard', to: '/driver/dashboard', icon: LayoutDashboard },
     { label: 'Create Ride', to: '/driver/create-ride', icon: PlusCircle },
     { label: 'Active Rides', to: '/driver/active-rides', icon: Car, badgeKey: 'activeRides' },
-    { label: 'Ride Requests', to: '/driver/requests', icon: Inbox, badgeKey: 'requests' },
+    { label: 'Passenger Manifest', to: '/driver/requests', icon: Inbox, badgeKey: 'requests' },
     { label: 'Earnings', to: '/driver/earnings', icon: Wallet },
     { label: 'Ride History', to: '/driver/history', icon: History },
     { label: 'Profile', to: '/driver/profile', icon: User },
@@ -56,6 +60,7 @@ const NAV_BY_ROLE = {
     { label: 'Verifications', to: '/admin/verifications', icon: ShieldCheck },
     { label: 'Revenue Analytics', to: '/admin/revenue', icon: BarChart3 },
     { label: 'Ride Pools Ledger', to: '/admin/rides', icon: RouteIcon },
+    { label: 'Support Reports', to: '/admin/reports', icon: Flag },
     { label: 'Profile', to: '/admin/profile', icon: User },
   ],
 };
@@ -70,7 +75,7 @@ const TITLE_BY_PATH = {
   '/driver/dashboard': 'Driver Dashboard',
   '/driver/create-ride': 'Create Ride Pool',
   '/driver/active-rides': 'Active Rides',
-  '/driver/requests': 'Ride Requests',
+  '/driver/requests': 'Passenger Manifest',
   '/driver/earnings': 'Earnings',
   '/driver/history': 'Ride History',
   '/driver/profile': 'Driver Profile',
@@ -80,6 +85,7 @@ const TITLE_BY_PATH = {
   '/admin/verifications': 'Driver Verifications',
   '/admin/revenue': 'Revenue Analytics',
   '/admin/rides': 'Ride Pools Ledger',
+  '/admin/reports': 'Support Reports Queue',
   '/admin/profile': 'Admin Profile',
 };
 
@@ -87,10 +93,60 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = async () => {
+    if (!sessionStorage.getItem('token')) return;
+    try {
+      const res = await notificationService.getNotifications();
+      if (res.success) {
+        setNotifications(res.notifications || []);
+        setUnreadCount(res.unreadCount || 0);
+      }
+    } catch {
+      // ignore background poll errors
+    }
+  };
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = setInterval(loadNotifications, 25000);
+    return () => clearInterval(timer);
+  }, [pathname]);
+
+  const handleNotificationClick = async (notif) => {
+    if (!notif.isRead) {
+      try {
+        await notificationService.markAsRead(notif._id);
+        setNotifications((prev) =>
+          prev.map((n) => (n._id === notif._id ? { ...n, isRead: true } : n))
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // ignore read update failure
+      }
+    }
+    if (notif.link) {
+      navigate(notif.link);
+    }
+  };
+
+  const handleMarkAllRead = async (e) => {
+    e.preventDefault();
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
+  };
 
   const navItems = NAV_BY_ROLE[role] || [];
   const resolvedTitle = title || TITLE_BY_PATH[pathname] || 'Dashboard';
-  const displayName = user?.fullName || (role === 'admin' ? 'Admin' : role === 'driver' ? 'Driver' : 'Passenger');
+  const displayName =
+    user?.fullName || (role === 'admin' ? 'Admin' : role === 'driver' ? 'Driver' : 'Passenger');
   const displaySubtitle =
     role === 'driver' && user?.vehicleName
       ? `${user.vehicleName}${user.vehicleNumber ? ` · ${user.vehicleNumber}` : ''}`
@@ -189,37 +245,102 @@ export function RoleShell({ role, title, user, badges = {}, children }) {
             <h1 className="text-lg font-semibold tracking-tight text-foreground">{resolvedTitle}</h1>
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                  {displayName.charAt(0).toUpperCase()}
-                </span>
-                <span className="hidden sm:inline">{displayName}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <div className="px-2 py-1.5">
-                <p className="truncate text-xs font-semibold text-foreground">{displayName}</p>
-                <p className="truncate text-xs text-muted-foreground capitalize">{displaySubtitle}</p>
-              </div>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link to={`/${role}/profile`}>Profile Settings</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/">Public Home</Link>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={handleLogout}
-                className="text-destructive focus:text-destructive"
-              >
-                <LogOut className="mr-2 h-4 w-4" /> Sign Out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center gap-2">
+            {/* In-App Notification Inbox */}
+            <DropdownMenu onOpenChange={(open) => open && loadNotifications()}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="relative"
+                  aria-label="Open notifications inbox"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80">
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-xs font-semibold">Notifications ({unreadCount} unread)</span>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="flex items-center gap-1 text-[11px] font-medium text-teal hover:underline"
+                    >
+                      <CheckCheck className="h-3 w-3" />
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                <DropdownMenuSeparator />
+                <div className="max-h-80 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    notifications.slice(0, 15).map((notif) => (
+                      <DropdownMenuItem
+                        key={notif._id}
+                        onClick={() => handleNotificationClick(notif)}
+                        className={`flex cursor-pointer flex-col items-start gap-1 px-3 py-2.5 ${
+                          !notif.isRead ? 'bg-accent/50' : ''
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">{notif.title}</span>
+                          {!notif.isRead && (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-snug">{notif.message}</p>
+                        <span className="text-[10px] text-muted-foreground">
+                          {notif.createdAt ? new Date(notif.createdAt).toLocaleString() : ''}
+                        </span>
+                      </DropdownMenuItem>
+                    ))
+                  )}
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                    {displayName.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="hidden sm:inline">{displayName}</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <div className="px-2 py-1.5">
+                  <p className="truncate text-xs font-semibold text-foreground">{displayName}</p>
+                  <p className="truncate text-xs text-muted-foreground capitalize">{displaySubtitle}</p>
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to={`/${role}/profile`}>Profile Settings</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/">Public Home</Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleLogout}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <LogOut className="mr-2 h-4 w-4" /> Sign Out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6">

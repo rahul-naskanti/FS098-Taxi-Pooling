@@ -64,10 +64,16 @@ function AdminUsers() {
     fetchUsers();
   };
 
-  const handleToggleStatus = async (userId) => {
+  const handleToggleStatus = async (userId, currentActive) => {
+    const actionLabel = currentActive ? 'Deactivate' : 'Reactivate';
+    const reason = window.prompt(
+      `Enter audit reason to ${actionLabel.toLowerCase()} this account (optional):`,
+      ''
+    );
+    if (reason === null) return;
     setTogglingUserId(userId);
     try {
-      const res = await adminService.toggleUserStatus(userId);
+      const res = await adminService.toggleUserStatus(userId, reason.trim());
       if (res.success) {
         setUsers((prev) =>
           prev.map((u) => (u._id === userId ? { ...u, isActive: res.isActive } : u))
@@ -176,7 +182,7 @@ function AdminUsers() {
                         size="sm"
                         variant="outline"
                         disabled={togglingUserId === u._id}
-                        onClick={() => handleToggleStatus(u._id)}
+                        onClick={() => handleToggleStatus(u._id, u.isActive)}
                       >
                         {togglingUserId === u._id
                           ? 'Updating...'

@@ -43,6 +43,15 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
+    statusHistory: [
+      {
+        isActive: { type: Boolean, required: true },
+        reason: { type: String, default: '' },
+        adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        adminName: { type: String, default: '' },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
     savedRides: [
       {
         type: mongoose.Schema.Types.ObjectId,

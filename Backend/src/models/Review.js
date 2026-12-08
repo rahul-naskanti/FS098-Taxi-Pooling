@@ -2,6 +2,11 @@ const mongoose = require('mongoose');
 
 const reviewSchema = new mongoose.Schema(
   {
+    booking: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Booking',
+      required: true
+    },
     ride: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Ride',
@@ -33,6 +38,10 @@ const reviewSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+// Enforce strictly one review per completed booking
+reviewSchema.index({ booking: 1 }, { unique: true });
+reviewSchema.index({ driver: 1, createdAt: -1 });
 
 const Review = mongoose.model('Review', reviewSchema);
 

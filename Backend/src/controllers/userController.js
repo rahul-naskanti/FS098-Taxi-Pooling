@@ -5,6 +5,20 @@ const Driver = require('../models/Driver');
 // @route   GET /api/users/me
 // @access  Private
 const getCurrentUser = async (req, res) => {
+  if (req.params && req.params.id && req.params.id !== req.user.id) {
+    let targetUser = await User.findById(req.params.id).select('-password');
+    if (!targetUser) {
+      targetUser = await Driver.findById(req.params.id).select('-password');
+    }
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    return res.status(200).json({
+      success: true,
+      user: targetUser
+    });
+  }
+
   if (req.user.id === 'admin-static-id') {
     return res.status(200).json({
       success: true,

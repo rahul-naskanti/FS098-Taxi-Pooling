@@ -16,6 +16,7 @@ const AdminDrivers = lazy(() => import('./pages/Admin/AdminDrivers.jsx'));
 const AdminVerifications = lazy(() => import('./pages/Admin/AdminVerifications.jsx'));
 const AdminRevenue = lazy(() => import('./pages/Admin/AdminRevenue.jsx'));
 const AdminRides = lazy(() => import('./pages/Admin/AdminRides.jsx'));
+const AdminReports = lazy(() => import('./pages/Admin/AdminReports.jsx'));
 const AdminProfile = lazy(() => import('./pages/Admin/AdminProfile.jsx'));
 
 // Lazy load layouts
@@ -73,6 +74,7 @@ function App() {
             <Route path="verifications" element={<AdminVerifications />} />
             <Route path="revenue" element={<AdminRevenue />} />
             <Route path="rides" element={<AdminRides />} />
+            <Route path="reports" element={<AdminReports />} />
             <Route path="profile" element={<AdminProfile />} />
           </Route>
         </Routes>

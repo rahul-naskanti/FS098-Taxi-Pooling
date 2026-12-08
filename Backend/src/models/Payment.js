@@ -30,11 +30,15 @@ const paymentSchema = new mongoose.Schema(
     },
     paymentMethod: {
       type: String,
-      default: 'wallet'
+      default: 'simulated_wallet'
+    },
+    isSimulated: {
+      type: Boolean,
+      default: true
     },
     paymentStatus: {
       type: String,
-      enum: ['pending', 'completed', 'failed', 'refunded'],
+      enum: ['pending', 'completed', 'failed', 'refunded', 'simulated'],
       default: 'pending'
     },
     transactionId: {

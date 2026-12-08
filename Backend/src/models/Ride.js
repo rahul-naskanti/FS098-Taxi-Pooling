@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { computeDepartureAt } = require('../utils/dateTime');
 
 const pointSchema = new mongoose.Schema(
   {
@@ -49,6 +50,14 @@ const rideSchema = new mongoose.Schema(
       required: [true, 'Departure time is required'],
       index: true
     },
+    departureAt: {
+      type: Date,
+      index: true
+    },
+    timezoneOffsetMinutes: {
+      type: Number,
+      default: null
+    },
     availableSeats: {
       type: Number,
       required: [true, 'Available seats count is required'],
@@ -77,9 +86,37 @@ const rideSchema = new mongoose.Schema(
     ],
     status: {
       type: String,
-      enum: ['active', 'completed', 'cancelled'],
+      enum: ['active', 'in_progress', 'completed', 'cancelled'],
       default: 'active'
     },
+    startedAt: {
+      type: Date
+    },
+    completedAt: {
+      type: Date
+    },
+    cancelledAt: {
+      type: Date
+    },
+    cancellationReason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    meetingInstructions: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    statusHistory: [
+      {
+        status: { type: String, required: true },
+        actorRole: { type: String, default: 'driver' },
+        actorId: { type: mongoose.Schema.Types.ObjectId },
+        reason: { type: String, default: '' },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
     farePerSeat: {
       type: Number,
       min: [0, 'Price per seat cannot be negative']
@@ -90,7 +127,7 @@ const rideSchema = new mongoose.Schema(
     },
     driverRating: {
       type: Number,
-      default: 4.8
+      default: null
     },
     vehicleNumber: {
       type: String,
@@ -139,6 +176,16 @@ rideSchema.pre('save', function (next) {
   }
   if (this.availableSeats === undefined && this.remainingSeats !== undefined) {
     this.availableSeats = this.remainingSeats;
+  }
+  if (!this.departureAt && this.departureDate && this.departureTime) {
+    const computed = computeDepartureAt({
+      departureDate: this.departureDate,
+      departureTime: this.departureTime,
+      timezoneOffsetMinutes: this.timezoneOffsetMinutes
+    });
+    if (computed) {
+      this.departureAt = computed;
+    }
   }
   next();
 });

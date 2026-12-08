@@ -24,31 +24,30 @@ function DriverDashboard() {
   const [stats, setStats] = useState({
     ridesGiven: 0,
     monthlyEarnings: 0,
+    settledPayout: 0,
+    collectedPayment: 0,
+    estimatedGrossFare: 0,
+    completedGrossFare: 0,
+    estimatedCommission: 0,
+    estimatedNetEarnings: 0,
     totalPassengers: 0,
     activePools: 0,
   });
 
-  const [activities, setActivities] = useState([
-    { id: 1, text: 'Created a new pool route Ameerpet to Hitech City', time: '1 hour ago', type: 'create' },
-    { id: 2, text: 'Received joining request from Passenger Vivek K.', time: '2 hours ago', type: 'request' },
-    { id: 3, text: 'Completed trip Ameerpet → Hitech City, earned ₹135', time: 'Yesterday', type: 'payout' },
-    { id: 4, text: 'Withdrew monthly earnings ₹4,500 to Bank', time: '3 days ago', type: 'withdrawal' },
-  ]);
-
+  const [earningsSummary, setEarningsSummary] = useState(null);
+  const [activities, setActivities] = useState([]);
   const [weeklyEarnings, setWeeklyEarnings] = useState([
-    { day: 'Mon', amount: 0 },
-    { day: 'Tue', amount: 0 },
-    { day: 'Wed', amount: 0 },
-    { day: 'Thu', amount: 0 },
-    { day: 'Fri', amount: 0 },
-    { day: 'Sat', amount: 0 },
-    { day: 'Sun', amount: 0 },
+    { day: 'Mon', amount: 0, settledAmount: 0 },
+    { day: 'Tue', amount: 0, settledAmount: 0 },
+    { day: 'Wed', amount: 0, settledAmount: 0 },
+    { day: 'Thu', amount: 0, settledAmount: 0 },
+    { day: 'Fri', amount: 0, settledAmount: 0 },
+    { day: 'Sat', amount: 0, settledAmount: 0 },
+    { day: 'Sun', amount: 0, settledAmount: 0 },
   ]);
 
-  const maxEarnings = Math.max(...weeklyEarnings.map((d) => d.amount), 1);
-
-  const [activeRides, setActiveRides] = useState([]);
-  const [rideRequests, setRideRequests] = useState([]);
+  const [allRides, setAllRides] = useState([]);
+  const [manifestEntries, setManifestEntries] = useState([]);
 
   // Create Ride Form Fields
   const [pickup, setPickup] = useState('');
@@ -60,6 +59,8 @@ function DriverDashboard() {
   const [price, setPrice] = useState('50');
   const [notes, setNotes] = useState('');
   const [formStatus, setFormStatus] = useState('');
+  const [isDuplicateDraft, setIsDuplicateDraft] = useState(false);
+  const [draftConfirmed, setDraftConfirmed] = useState(true);
 
   const intervalRef = useRef(null);
 
@@ -120,7 +121,7 @@ function DriverDashboard() {
       const data = await dashboardService.getDriverStats();
       if (data.success) {
         setStats(data.stats);
-        if (data.rideRequests) setRideRequests(data.rideRequests);
+        if (data.earningsSummary) setEarningsSummary(data.earningsSummary);
         if (data.weeklyEarnings) setWeeklyEarnings(data.weeklyEarnings);
       }
     } catch (err) {
@@ -128,37 +129,74 @@ function DriverDashboard() {
     }
   };
 
-  const fetchRides = async () => {
+  const fetchRidesAndManifest = async () => {
     try {
-      const data = await rideService.getDriverRides();
-      if (data.success) {
-        const mappedRides = data.rides.map((ride) => ({
-          id: ride._id,
-          pickup: ride.pickupLocation,
-          dropoff: ride.dropLocation,
-          date: ride.departureDate,
-          time: ride.departureTime,
-          seats: ride.availableSeats,
-          vehicle: ride.vehicleType,
-          price: ride.pricePerSeat,
-          passengersCount: ride.passengers ? ride.passengers.length : 0,
-          status:
-            ride.status === 'active'
-              ? 'Active - Matching'
-              : ride.status === 'cancelled'
-              ? 'Cancelled'
-              : 'Completed',
-          notes: ride.notes,
+      const [ridesRes, manifestRes] = await Promise.all([
+        rideService.getDriverRides(),
+        rideService.getDriverManifest(),
+      ]);
+
+      if (ridesRes.success) {
+        const mappedRides = ridesRes.rides.map((ride) => {
+          const confirmedBookings = (ride.manifest || []).filter((b) => b.bookingStatus !== 'cancelled');
+          const bookedSeats =
+            ride.bookedSeats !== undefined
+              ? ride.bookedSeats
+              : confirmedBookings.reduce((s, b) => s + (b.seatsBooked || 1), 0);
+          const estimatedRevenue = confirmedBookings.reduce((s, b) => s + (b.totalFare || 0), 0);
+
+          let statusLabel = 'Active - Matching';
+          if (ride.status === 'in_progress') statusLabel = 'In Progress';
+          else if (ride.status === 'completed') statusLabel = 'Completed';
+          else if (ride.status === 'cancelled') statusLabel = 'Cancelled';
+
+          return {
+            id: ride._id,
+            pickup: ride.pickupLocation,
+            dropoff: ride.dropLocation,
+            date: ride.departureDate,
+            time: ride.departureTime,
+            seats: ride.availableSeats,
+            bookedSeats,
+            vehicle: ride.vehicleType,
+            price: ride.pricePerSeat,
+            passengersCount: bookedSeats,
+            estimatedRevenue,
+            rawStatus: ride.status,
+            status: statusLabel,
+            notes: ride.notes,
+            cancellationReason: ride.cancellationReason || '',
+            manifest: ride.manifest || [],
+          };
+        });
+        setAllRides(mappedRides);
+
+        const derivedActivities = mappedRides.slice(0, 5).map((r) => ({
+          id: r.id,
+          text:
+            r.rawStatus === 'completed'
+              ? `Completed ${r.pickup} → ${r.dropoff} (${r.bookedSeats} seat(s) booked)`
+              : r.rawStatus === 'cancelled'
+                ? `Cancelled ${r.pickup} → ${r.dropoff}`
+                : r.rawStatus === 'in_progress'
+                  ? `Trip in progress: ${r.pickup} → ${r.dropoff}`
+                  : `Published ${r.pickup} → ${r.dropoff} (${r.seats} seats open)`,
+          time: `${r.date} · ${r.time}`,
+          type: r.rawStatus,
         }));
-        setActiveRides(mappedRides);
+        setActivities(derivedActivities);
+      }
+
+      if (manifestRes.success && Array.isArray(manifestRes.manifest)) {
+        setManifestEntries(manifestRes.manifest);
       }
     } catch (err) {
-      console.error('Error fetching driver rides:', err);
+      console.error('Error fetching driver rides or manifest:', err);
     }
   };
 
   const refreshData = async () => {
-    await Promise.all([fetchDashboardStats(), fetchRides()]);
+    await Promise.all([fetchDashboardStats(), fetchRidesAndManifest()]);
   };
 
   useEffect(() => {
@@ -173,24 +211,45 @@ function DriverDashboard() {
     }
   }, [user]);
 
-  const historyList = activeRides.map((r) => ({
-    id: r.id,
-    route: `${r.pickup} → ${r.dropoff}`,
-    date: `${r.date} (${r.time})`,
-    passengers: r.passengersCount || 0,
-    earned: (r.passengersCount || 0) * (r.price || 0),
-    status: r.status,
-  }));
+  const activeRides = allRides.filter(
+    (r) => r.rawStatus === 'active' || r.rawStatus === 'in_progress'
+  );
 
-  const getFormattedTime = () => {
-    const now = new Date();
-    let hours = now.getHours();
-    const minutes = now.getMinutes();
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12;
-    hours = hours ? hours : 12;
-    const minutesStr = minutes < 10 ? '0' + minutes : minutes;
-    return `${hours}:${minutesStr} ${ampm}`;
+  const historyList = allRides
+    .filter((r) => r.rawStatus === 'completed' || r.rawStatus === 'cancelled')
+    .map((r) => ({
+      id: r.id,
+      pickup: r.pickup,
+      dropoff: r.dropoff,
+      vehicle: r.vehicle,
+      seats: r.seats,
+      totalSeats: (r.bookedSeats || 0) + (r.seats || 0),
+      price: r.price,
+      notes: r.notes,
+      route: `${r.pickup} → ${r.dropoff}`,
+      date: `${r.date} (${r.time})`,
+      passengers: r.bookedSeats || 0,
+      earned: r.rawStatus === 'completed' ? Math.round((r.estimatedRevenue || 0) * 0.9) : 0,
+      grossFare: r.estimatedRevenue || 0,
+      status: r.status,
+      cancellationReason: r.cancellationReason,
+    }));
+
+  const handleDuplicateRide = (ride) => {
+    const prefillSeats = ride.totalSeats || (ride.bookedSeats || 0) + (ride.seats || 0) || 3;
+    setPickup(ride.pickup || '');
+    setDropoff(ride.dropoff || '');
+    setVehicle(ride.vehicle || 'Sedan');
+    setSeats(String(Math.min(8, Math.max(1, prefillSeats))));
+    setPrice(String(ride.price || 50));
+    setNotes(ride.notes || '');
+    setDate('');
+    setTime('');
+    setFormStatus('');
+    setIsDuplicateDraft(true);
+    setDraftConfirmed(false);
+    setActiveTab('createRide');
+    toast.info('Draft prefilled. Enter a future departure date & time and confirm seats & fare.');
   };
 
   const handleCreateRide = async (e) => {
@@ -200,14 +259,26 @@ function DriverDashboard() {
       return;
     }
 
-    setFormStatus('Registering ride pool...');
+    const departureDt = new Date(`${date}T${time}`);
+    if (Number.isNaN(departureDt.getTime()) || departureDt <= new Date()) {
+      toast.error('Departure date and time must be in the future.');
+      return;
+    }
 
+    if (isDuplicateDraft && !draftConfirmed) {
+      toast.error('Please confirm the seats and price for this duplicated draft.');
+      return;
+    }
+
+    setFormStatus('Publishing ride pool...');
     try {
       const data = await rideService.createRide({
         pickupLocation: pickup,
         dropLocation: dropoff,
         departureDate: date,
         departureTime: time,
+        departureAt: departureDt.toISOString(),
+        timezoneOffsetMinutes: new Date().getTimezoneOffset(),
         availableSeats: parseInt(seats, 10),
         pricePerSeat: parseInt(price, 10),
         vehicleType: vehicle,
@@ -215,15 +286,7 @@ function DriverDashboard() {
       });
 
       if (data.success) {
-        const newActivity = {
-          id: Date.now(),
-          text: `Created new route ${pickup} → ${dropoff}`,
-          time: 'Just now',
-          type: 'create',
-        };
-        setActivities((prev) => [newActivity, ...prev]);
         toast.success(`Ride pool published: ${pickup} → ${dropoff}`);
-
         setPickup('');
         setDropoff('');
         setDate('');
@@ -231,8 +294,9 @@ function DriverDashboard() {
         setSeats('3');
         setPrice('50');
         setNotes('');
-
-        setFormStatus('Ride pool created and is now active for matching.');
+        setIsDuplicateDraft(false);
+        setDraftConfirmed(true);
+        setFormStatus('Ride pool created and active for instant booking.');
         await refreshData();
         setTimeout(() => setFormStatus(''), 4000);
       }
@@ -242,72 +306,75 @@ function DriverDashboard() {
     }
   };
 
-  const handleCancelRide = async (rideId) => {
-    if (!window.confirm('Are you sure you want to cancel this ride pool?')) return;
-
+  const handleStartRide = async (rideId) => {
     try {
-      const data = await rideService.cancelRide(rideId);
-      if (data.success) {
-        const newActivity = {
-          id: Date.now(),
-          text: 'Cancelled pool request',
-          time: 'Just now',
-          type: 'decline',
-        };
-        setActivities((prev) => [newActivity, ...prev]);
-        toast.info('Ride pool cancelled.');
+      const res = await rideService.startRide(rideId);
+      if (res.success) {
+        toast.success('Trip started! Passengers have been notified.');
         await refreshData();
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to start trip');
+    }
+  };
+
+  const handleCompleteRide = async (rideId) => {
+    try {
+      const res = await rideService.completeRide(rideId);
+      if (res.success) {
+        toast.success('Trip completed! Confirmed bookings marked as completed.');
+        await refreshData();
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to complete trip');
+    }
+  };
+
+  const handleCancelRide = async (rideId, reason) => {
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 3) {
+      toast.error('Please enter a cancellation reason (at least 3 characters).');
+      return false;
+    }
+    try {
+      const data = await rideService.cancelRide(rideId, cleanReason);
+      if (data.success) {
+        toast.info('Ride cancelled and affected passengers notified.');
+        await refreshData();
+        return true;
       }
     } catch (err) {
       toast.error(err.message || 'Failed to cancel ride');
     }
+    return false;
   };
 
-  const handleAcceptRequest = (requestId, rideId, passengerName) => {
-    const newActivity = {
-      id: Date.now(),
-      text: `✓ Confirmed ${passengerName} — ${getFormattedTime()}`,
-      time: 'Just now',
-      type: 'accept',
-    };
-    setActivities((prevAct) => [newActivity, ...prevAct]);
-    setRideRequests((prev) => prev.filter((req) => req.id !== requestId));
-    toast.success(`Accepted ${passengerName}`);
-  };
-
-  const handleRejectRequest = async (requestId, passengerName) => {
-    const [rideId, passengerId] = requestId.split('-');
-    if (!rideId || !passengerId) return;
-
-    if (!window.confirm(`Are you sure you want to remove ${passengerName} from this ride?`)) return;
-
+  const handleRemovePassenger = async (rideId, passengerId, passengerName, reason) => {
     try {
-      const data = await rideService.removePassenger(rideId, passengerId);
+      const data = await rideService.removePassenger(
+        rideId,
+        passengerId,
+        reason || 'Removed from manifest by driver'
+      );
       if (data.success) {
-        const newActivity = {
-          id: Date.now(),
-          text: `✗ Removed ${passengerName} — ${getFormattedTime()}`,
-          time: 'Just now',
-          type: 'decline',
-        };
-        setActivities((prev) => [newActivity, ...prev]);
-        setRideRequests((prev) => prev.filter((req) => req.id !== requestId));
-        toast.info(`Removed ${passengerName}`);
+        toast.info(`Removed ${passengerName} from manifest and restored seats.`);
         await refreshData();
+        return true;
       }
     } catch (err) {
       toast.error(err.message || 'Failed to remove passenger');
     }
+    return false;
   };
+
+  const maxEarnings = Math.max(...weeklyEarnings.map((d) => d.amount), 1);
 
   return (
     <div className="space-y-6">
       {activeTab === 'dashboard' && (
         <DriverOverview
           stats={stats}
-          rideRequests={rideRequests}
-          handleAcceptRequest={handleAcceptRequest}
-          handleRejectRequest={handleRejectRequest}
+          manifestEntries={manifestEntries}
           activeRides={activeRides}
           activities={activities}
           setActiveTab={setActiveTab}
@@ -334,27 +401,42 @@ function DriverDashboard() {
           notes={notes}
           setNotes={setNotes}
           formStatus={formStatus}
+          isDuplicateDraft={isDuplicateDraft}
+          draftConfirmed={draftConfirmed}
+          setDraftConfirmed={setDraftConfirmed}
           handleCreateRide={handleCreateRide}
         />
       )}
 
       {activeTab === 'activeRides' && (
-        <ActiveRides activeRides={activeRides} handleCancelRide={handleCancelRide} />
+        <ActiveRides
+          activeRides={activeRides}
+          handleStartRide={handleStartRide}
+          handleCompleteRide={handleCompleteRide}
+          handleCancelRide={handleCancelRide}
+          handleDuplicateRide={handleDuplicateRide}
+        />
       )}
 
       {activeTab === 'requests' && (
         <RideRequests
-          rideRequests={rideRequests}
-          handleAcceptRequest={handleAcceptRequest}
-          handleRejectRequest={handleRejectRequest}
+          manifestEntries={manifestEntries}
+          handleRemovePassenger={handleRemovePassenger}
         />
       )}
 
       {activeTab === 'earnings' && (
-        <Earnings stats={stats} weeklyEarnings={weeklyEarnings} maxEarnings={maxEarnings} />
+        <Earnings
+          stats={stats}
+          earningsSummary={earningsSummary}
+          weeklyEarnings={weeklyEarnings}
+          maxEarnings={maxEarnings}
+        />
       )}
 
-      {activeTab === 'history' && <RideHistory historyList={historyList} />}
+      {activeTab === 'history' && (
+        <RideHistory historyList={historyList} handleDuplicateRide={handleDuplicateRide} />
+      )}
     </div>
   );
 }

@@ -21,15 +21,35 @@ export const adminService = {
     return api.patch(`/admin/drivers/${driverId}/verify`, { status, rejectionReason });
   },
 
-  toggleUserStatus: async (userId) => {
-    return api.patch(`/admin/users/${userId}/toggle-status`);
+  toggleUserStatus: async (userId, reason = '') => {
+    return api.patch(`/admin/users/${userId}/toggle-status`, reason ? { reason } : {});
   },
 
   getRevenueAnalytics: async () => {
     return api.get('/admin/revenue');
   },
 
-  getRides: async ({ page = 1, limit = 10, search = '', status = '', filter = '', sortBy = 'newest' } = {}) => {
-    return api.get(`/admin/rides?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}&status=${status}&filter=${filter}&sortBy=${sortBy}`);
+  getRides: async ({ page = 1, limit = 10, search = '', status = '', bookingStatus = '', filter = '', sortBy = 'newest' } = {}) => {
+    return api.get(
+      `/admin/rides?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}&status=${status}&bookingStatus=${bookingStatus}&filter=${filter}&sortBy=${sortBy}`
+    );
+  },
+
+  getBookings: async ({ page = 1, limit = 10 } = {}) => {
+    return api.get(`/admin/bookings?page=${page}&limit=${limit}`);
+  },
+
+  getReports: async ({ page = 1, limit = 20, status = '', category = '' } = {}) => {
+    return api.get(
+      `/reports/admin/queue?page=${page}&limit=${limit}&status=${status}&category=${category}`
+    );
+  },
+
+  updateReport: async (reportId, { status, assignedTo, resolutionNotes }) => {
+    return api.patch(`/reports/${reportId}/admin`, {
+      status,
+      assignedTo,
+      resolutionNotes,
+    });
   }
 };

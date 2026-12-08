@@ -29,26 +29,18 @@ function PassengerDashboard() {
     activePools: 0,
   });
 
-  const [activities, setActivities] = useState([
-    { id: 1, text: 'New pool match found on Kukatpally route', time: '2 hours ago', type: 'match' },
-    { id: 2, text: 'Completed commute with Driver Rahul S.', time: '2 days ago', type: 'completed' },
-    { id: 3, text: 'Saved ₹150 on Ameerpet route', time: '3 days ago', type: 'savings' },
-    { id: 4, text: 'Updated corporate email verification', time: '5 days ago', type: 'system' },
+  const [weeklySavingsData, setWeeklySavingsData] = useState([
+    { day: 'Mon', amount: 0 },
+    { day: 'Tue', amount: 0 },
+    { day: 'Wed', amount: 0 },
+    { day: 'Thu', amount: 0 },
+    { day: 'Fri', amount: 0 },
+    { day: 'Sat', amount: 0 },
+    { day: 'Sun', amount: 0 },
   ]);
 
-  const weeklySavingsData = [
-    { day: 'Mon', amount: 120 },
-    { day: 'Tue', amount: 150 },
-    { day: 'Wed', amount: 90 },
-    { day: 'Thu', amount: 180 },
-    { day: 'Fri', amount: 200 },
-    { day: 'Sat', amount: 50 },
-    { day: 'Sun', amount: 0 },
-  ];
-  const maxSavings = Math.max(...weeklySavingsData.map((d) => d.amount), 1);
-
-  const [availableRides, setAvailableRides] = useState([]);
-  const [upcomingRides, setUpcomingRides] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [bookings, setBookings] = useState([]);
   const [savedRoutes, setSavedRoutes] = useState([]);
   const intervalRef = useRef(null);
 
@@ -105,10 +97,10 @@ function PassengerDashboard() {
       if (data.success && data.savedRides) {
         const mappedSaved = data.savedRides.map((ride, idx) => ({
           id: ride._id || idx,
-          name: `Saved Route #${idx + 1}`,
+          name: `${ride.pickupLocation} → ${ride.dropLocation}`,
           pickup: ride.pickupLocation,
           dropoff: ride.dropLocation,
-          matches: 1,
+          matches: ride.status === 'active' ? 1 : 0,
         }));
         setSavedRoutes(mappedSaved);
       }
@@ -122,60 +114,91 @@ function PassengerDashboard() {
       const data = await dashboardService.getPassengerStats();
       if (data.success) {
         setStats(data.stats);
+        if (Array.isArray(data.weeklySavings) && data.weeklySavings.length > 0) {
+          setWeeklySavingsData(data.weeklySavings);
+        }
       }
     } catch (err) {
       console.error('Error fetching passenger dashboard stats:', err);
     }
   };
 
-  const fetchAvailableRides = async () => {
-    try {
-      const data = await rideService.getAllRides();
-      if (data.success) {
-        const currentUserId = user ? user.id || user._id : '';
-        const mappedRides = data.rides.map((ride) => ({
-          id: ride._id,
-          driverName: ride.driver ? ride.driver.fullName : 'Verified Driver',
-          driverCompany: ride.driver && ride.driver.vehicleName ? ride.driver.vehicleName : 'Verified Commuter',
-          driverRating: 4.9,
-          vehicle:
-            ride.driver && ride.driver.vehicleNumber
-              ? `${ride.driver.vehicleName} (${ride.driver.vehicleNumber})`
-              : ride.vehicleType,
-          pickup: ride.pickupLocation,
-          dropoff: ride.dropLocation,
-          time: ride.departureTime,
-          date: ride.departureDate,
-          seats: ride.availableSeats,
-          price: ride.pricePerSeat,
-          joined: ride.passengers ? ride.passengers.includes(currentUserId) : false,
-        }));
-        setAvailableRides(mappedRides);
-      }
-    } catch (err) {
-      console.error('Error fetching available rides:', err);
+  const mapBooking = (b) => {
+    const effectiveStatus = b.bookingStatus || b.status || 'active';
+    const rideStatus = b.rideStatus || 'active';
+    let label = 'Confirmed';
+    if (effectiveStatus === 'cancelled' || rideStatus === 'cancelled') {
+      label = 'Cancelled';
+    } else if (effectiveStatus === 'completed' || rideStatus === 'completed') {
+      label = 'Completed';
+    } else if (rideStatus === 'in_progress') {
+      label = 'In Progress';
     }
+
+    const seatsBooked = Number(b.seatsBooked) || 1;
+    const totalFare = Number(b.totalFare ?? b.pricePerSeat ?? 0);
+    const farePerSeat = Number(b.farePerSeat ?? (totalFare / seatsBooked));
+
+    return {
+      id: b.bookingId || b._id,
+      bookingId: b.bookingId || b._id,
+      bookingReference: b.bookingReference || `TP-${String(b._id).slice(-6).toUpperCase()}`,
+      rideId: b.rideId || b.ride,
+      driverName: b.driver?.fullName || 'Assigned Driver',
+      driverPhone: b.driver?.phone || '',
+      driverCompany: b.driver?.vehicleName || '',
+      driverRating: b.driver?.averageRating ?? null,
+      driverReviewCount: b.driver?.reviewCount || 0,
+      vehicleType: b.vehicleType || '',
+      vehicleName: b.vehicleName || b.driver?.vehicleName || '',
+      vehicleNumber: b.vehicleNumber || b.driver?.vehicleNumber || '',
+      vehicle:
+        b.vehicleName || b.driver?.vehicleName
+          ? `${b.vehicleName || b.driver.vehicleName}${b.vehicleNumber || b.driver?.vehicleNumber ? ` (${b.vehicleNumber || b.driver.vehicleNumber})` : ''}`
+          : b.vehicleType || 'Shared Ride',
+      pickup: b.pickupLocation || '',
+      dropoff: b.dropLocation || '',
+      departureDate: b.departureDate || '',
+      departureTime: b.departureTime || '',
+      time: `${b.departureTime || ''}${b.departureDate ? ` (${b.departureDate})` : ''}`,
+      meetingInstructions: b.meetingInstructions || '',
+      seatsBooked,
+      farePerSeat,
+      totalFare,
+      price: totalFare,
+      status: label,
+      rawStatus: effectiveStatus,
+      rideStatus,
+      paymentStatus: b.paymentStatus || 'pending',
+      cancellationReason: b.cancellationReason || '',
+      cancelledBy: b.cancelledBy || '',
+      bookedAt: b.bookedAt || b.createdAt,
+      statusHistory: b.statusHistory || [],
+      hasReview: Boolean(b.hasReview || b.review),
+      review: b.review || null,
+      rating: b.review?.rating || null,
+    };
   };
 
   const fetchBookings = async () => {
     try {
       const data = await rideService.getPassengerBookings();
-      if (data.success) {
-        const mappedBookings = data.bookings.map((b) => ({
-          id: b._id,
-          driverName: b.driver ? b.driver.fullName : 'Verified Driver',
-          driverCompany: b.driver && b.driver.vehicleName ? b.driver.vehicleName : 'Verified Commuter',
-          vehicle:
-            b.driver && b.driver.vehicleNumber
-              ? `${b.driver.vehicleName} (${b.driver.vehicleNumber})`
-              : b.vehicleType,
-          pickup: b.pickupLocation,
-          dropoff: b.dropLocation,
-          time: `${b.departureTime} (${b.departureDate})`,
-          status: b.status === 'active' ? 'Confirmed' : b.status === 'cancelled' ? 'Cancelled' : 'Completed',
-          price: b.pricePerSeat,
+      if (data.success && Array.isArray(data.bookings)) {
+        const mapped = data.bookings.map(mapBooking);
+        setBookings(mapped);
+
+        const derivedActivities = mapped.slice(0, 5).map((item) => ({
+          id: item.id,
+          text:
+            item.status === 'Cancelled'
+              ? `Cancelled ${item.seatsBooked} seat(s) on ${item.pickup} → ${item.dropoff}`
+              : item.status === 'Completed'
+                ? `Completed trip with ${item.driverName} (${item.pickup} → ${item.dropoff})`
+                : `Confirmed ${item.seatsBooked} seat(s) with ${item.driverName} (${item.bookingReference})`,
+          time: item.bookedAt ? new Date(item.bookedAt).toLocaleDateString() : 'Recent',
+          type: item.status === 'Cancelled' ? 'cancel' : item.status === 'Completed' ? 'completed' : 'joined',
         }));
-        setUpcomingRides(mappedBookings);
+        setActivities(derivedActivities);
       }
     } catch (err) {
       console.error('Error fetching passenger bookings:', err);
@@ -185,7 +208,6 @@ function PassengerDashboard() {
   const refreshData = async () => {
     await Promise.all([
       fetchDashboardStats(),
-      fetchAvailableRides(),
       fetchBookings(),
       fetchSavedRides(),
     ]);
@@ -203,59 +225,53 @@ function PassengerDashboard() {
     }
   }, [user]);
 
-  const handleJoinRide = async (rideId) => {
-    try {
-      const data = await rideService.joinRide(rideId);
-      if (data.success) {
-        const joinedRide = availableRides.find((r) => r.id === rideId);
-        const newActivity = {
-          id: Date.now(),
-          text: `Joined ${joinedRide ? joinedRide.driverName : 'Driver'}'s ride to ${
-            joinedRide ? joinedRide.dropoff : 'destination'
-          }`,
-          time: 'Just now',
-          type: 'joined',
-        };
-        setActivities((prev) => [newActivity, ...prev]);
-        toast.success('Joined ride pool successfully!');
-        await refreshData();
-      }
-    } catch (err) {
-      toast.error(err.message || 'Failed to join ride pool');
+  const handleCancelBooking = async (bookingId, reason) => {
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 3) {
+      toast.error('Please enter a cancellation reason (at least 3 characters).');
+      return false;
     }
-  };
-
-  const handleCancelBooking = async (bookingId) => {
-    if (!window.confirm('Are you sure you want to cancel this booking?')) return;
 
     try {
-      const data = await rideService.leaveRide(bookingId);
+      const data = await rideService.cancelBooking(bookingId, cleanReason);
       if (data.success) {
-        const newActivity = {
-          id: Date.now(),
-          text: 'Cancelled pool request',
-          time: 'Just now',
-          type: 'cancel',
-        };
-        setActivities((prev) => [newActivity, ...prev]);
-        toast.info('Booking cancelled and seat released.');
+        toast.info('Booking cancelled and seats restored.');
         await refreshData();
+        return true;
       }
     } catch (err) {
       toast.error(err.message || 'Failed to cancel booking');
     }
+    return false;
   };
 
-  const historyList = upcomingRides.map((b) => ({
+  const activeBookings = bookings.filter(
+    (b) => b.status === 'Confirmed' || b.status === 'In Progress'
+  );
+
+  const historyBookings = bookings.filter(
+    (b) => b.status === 'Completed' || b.status === 'Cancelled'
+  );
+
+  const historyList = historyBookings.map((b) => ({
     id: b.id,
-    driver: b.driverName || 'Verified Driver',
+    bookingId: b.bookingId,
+    rideId: b.rideId,
+    bookingReference: b.bookingReference,
+    driver: b.driverName,
     route: `${b.pickup} → ${b.dropoff}`,
     date: b.time || 'N/A',
-    fare: b.price || 0,
-    status: b.status || 'Completed',
-    rating: 5,
+    seatsBooked: b.seatsBooked,
+    fare: b.totalFare,
+    status: b.status,
+    cancellationReason: b.cancellationReason,
+    hasReview: b.hasReview,
+    review: b.review,
+    rating: b.rating,
+    rawBooking: b,
   }));
 
+  const maxSavings = Math.max(...weeklySavingsData.map((d) => d.amount), 1);
   const userName = user ? user.fullName : 'Passenger';
 
   return (
@@ -265,8 +281,13 @@ function PassengerDashboard() {
           stats={stats}
           weeklySavingsData={weeklySavingsData}
           maxSavings={maxSavings}
-          upcomingRides={upcomingRides}
-          handleCancelBooking={handleCancelBooking}
+          upcomingRides={activeBookings}
+          handleCancelBooking={(id) => {
+            const target = activeBookings.find((b) => b.id === id);
+            if (target) {
+              navigate(`/passenger/bookings?bookingId=${id}`);
+            }
+          }}
           activities={activities}
           setActiveTab={setActiveTab}
           userName={userName}
@@ -275,7 +296,6 @@ function PassengerDashboard() {
 
       {activeTab === 'findRides' && (
         <FindRides
-          handleJoinRide={handleJoinRide}
           onBookingSuccess={refreshData}
           initialPickup={searchPickup}
           initialDropoff={searchDropoff}
@@ -284,12 +304,14 @@ function PassengerDashboard() {
 
       {activeTab === 'bookings' && (
         <MyBookings
-          upcomingRides={upcomingRides}
+          upcomingRides={activeBookings}
           handleCancelBooking={handleCancelBooking}
         />
       )}
 
-      {activeTab === 'history' && <RideHistory historyList={historyList} />}
+      {activeTab === 'history' && (
+        <RideHistory historyList={historyList} onRefresh={refreshData} />
+      )}
 
       {activeTab === 'routes' && (
         <SavedRoutes
